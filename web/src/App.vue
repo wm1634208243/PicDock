@@ -217,26 +217,34 @@ async function upload(files) {
   const list = Array.from(files || []);
   if (!list.length) return;
   uploading.value = true;
-  uploadResults.value = [];
+  uploadResults.value = list.map((file) => ({ name: file.name, pending: true }));
   try {
-    for (const file of list) {
-      if (file.size > info.value.max_upload_mb * 1024 * 1024) {
-        uploadResults.value.push({
-          name: file.name,
-          error: `文件超过 ${info.value.max_upload_mb} MB`,
-        });
-        continue;
+    let nextIndex = 0;
+    const uploadNext = async () => {
+      while (nextIndex < list.length) {
+        const index = nextIndex++;
+        const file = list[index];
+        if (file.size > info.value.max_upload_mb * 1024 * 1024) {
+          uploadResults.value[index] = {
+            name: file.name,
+            error: `文件超过 ${info.value.max_upload_mb} MB`,
+          };
+          continue;
+        }
+        const form = new FormData();
+        form.append("file", file);
+        if (uploadStorage.value) form.append("storage_id", uploadStorage.value);
+        try {
+          const result = await api("upload", form);
+          uploadResults.value[index] = { name: file.name, ...result };
+        } catch (error) {
+          uploadResults.value[index] = { name: file.name, error: error.message };
+        }
       }
-      const form = new FormData();
-      form.append("file", file);
-      if (uploadStorage.value) form.append("storage_id", uploadStorage.value);
-      try {
-        const result = await api("upload", form);
-        uploadResults.value.push({ name: file.name, ...result });
-      } catch (error) {
-        uploadResults.value.push({ name: file.name, error: error.message });
-      }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(3, list.length) }, uploadNext),
+    );
     page.value = 1;
     await Promise.all([loadImages(), loadStorages()]);
   } catch (error) {
@@ -625,8 +633,12 @@ onUnmounted(() => {
               :key="index"
               class="result-row"
             >
-              <CheckCircle2
-                v-if="!result.error"
+              <LoaderCircle
+                v-if="result.pending"
+                :size="17"
+                class="spin"
+              /><CheckCircle2
+                v-else-if="!result.error"
                 :size="17"
                 class="success-text"
               /><X v-else :size="17" class="error-text" /><span>{{
@@ -676,7 +688,7 @@ onUnmounted(() => {
                 :aria-label="'查看 ' + img.filename"
                 @click="selectedImage = img"
               >
-                <img :src="img.url" :alt="img.filename" loading="lazy" /><span
+                <img :src="img.thumbnail_url || img.url" :alt="img.filename" loading="lazy" /><span
                   class="image-extension"
                   >{{ img.extension.toUpperCase() }}</span
                 ><span class="image-open"><ArrowUpRight :size="17" /></span>

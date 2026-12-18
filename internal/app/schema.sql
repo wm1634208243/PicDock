@@ -40,5 +40,8 @@ CREATE TABLE IF NOT EXISTS images (
  UNIQUE(storage_id, object_key)
 );
 CREATE INDEX IF NOT EXISTS images_created_idx ON images(created_at DESC, id);
-CREATE INDEX IF NOT EXISTS images_storage_idx ON images(storage_id);
+CREATE INDEX IF NOT EXISTS images_storage_created_idx ON images(storage_id, created_at DESC, id);
+DROP INDEX IF EXISTS images_storage_idx;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS images_filename_trgm_idx ON images USING GIN (filename gin_trgm_ops);
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -189,6 +190,19 @@ func TestImageAndTokenLifecycle(t *testing.T) {
 	if resp.StatusCode != 200 || !bytes.Equal(got, picture) {
 		t.Fatal("image direct URL mismatch")
 	}
+	thumbnailURL := strings.Replace(imageURL, "/i/", "/t/", 1)
+	thumbnail, err := client.Get(thumbnailURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbnailBytes, _ := io.ReadAll(thumbnail.Body)
+	thumbnail.Body.Close()
+	if thumbnail.StatusCode != 200 || thumbnail.Header.Get("Content-Type") != "image/jpeg" || len(thumbnailBytes) == 0 {
+		t.Fatalf("thumbnail response status=%d type=%s", thumbnail.StatusCode, thumbnail.Header.Get("Content-Type"))
+	}
+	if _, err = os.Stat(s.thumbnailPath(uploaded["id"].(string))); err != nil {
+		t.Fatalf("thumbnail was not cached: %v", err)
+	}
 	req, _ := http.NewRequest("GET", imageURL, nil)
 	req.Header.Set("If-None-Match", resp.Header.Get("ETag"))
 	cached, err := client.Do(req)
@@ -219,6 +233,17 @@ func TestImageAndTokenLifecycle(t *testing.T) {
 	uploadTest(t, server, cookie, "", "", []byte("not an image"), 400)
 	requestJSON(t, client, server.URL, "images/delete", map[string]any{"id": uploaded["id"]}, cookie, 200)
 	requestJSON(t, client, server.URL, "images/delete", map[string]any{"id": uploaded["id"]}, cookie, 200)
+	deletedThumbnail, err := client.Get(thumbnailURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deletedThumbnail.Body.Close()
+	if deletedThumbnail.StatusCode != 404 {
+		t.Fatalf("deleted thumbnail status=%d", deletedThumbnail.StatusCode)
+	}
+	if _, err = os.Stat(s.thumbnailPath(uploaded["id"].(string))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted thumbnail cache remains: %v", err)
+	}
 	removed, err := client.Get(imageURL)
 	if err != nil {
 		t.Fatal(err)

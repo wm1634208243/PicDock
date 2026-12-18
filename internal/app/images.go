@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"image"
+	"image/draw"
 	_ "image/gif"
+	"image/jpeg"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -14,29 +16,32 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
 
 type imageView struct {
-	ID          string    `json:"id"`
-	Filename    string    `json:"filename"`
-	StorageID   string    `json:"storage_id"`
-	StorageName string    `json:"storage_name"`
-	MIME        string    `json:"mime"`
-	Extension   string    `json:"extension"`
-	Size        int64     `json:"size"`
-	Width       int       `json:"width"`
-	Height      int       `json:"height"`
-	SHA256      string    `json:"sha256"`
-	CreatedAt   time.Time `json:"created_at"`
-	URL         string    `json:"url"`
-	Markdown    string    `json:"markdown"`
+	ID           string    `json:"id"`
+	Filename     string    `json:"filename"`
+	StorageID    string    `json:"storage_id"`
+	StorageName  string    `json:"storage_name"`
+	MIME         string    `json:"mime"`
+	Extension    string    `json:"extension"`
+	Size         int64     `json:"size"`
+	Width        int       `json:"width"`
+	Height       int       `json:"height"`
+	SHA256       string    `json:"sha256"`
+	CreatedAt    time.Time `json:"created_at"`
+	URL          string    `json:"url"`
+	ThumbnailURL string    `json:"thumbnail_url"`
+	Markdown     string    `json:"markdown"`
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
@@ -95,11 +100,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 	} else if err = parseID(storageID); err != nil {
 		return err
 	}
-	v, err := s.storage(r.Context(), storageID)
-	if err != nil {
-		return err
-	}
-	b, err := s.backend(v)
+	_, b, err := s.storageAndBackend(r.Context(), storageID)
 	if err != nil {
 		return err
 	}
@@ -174,13 +175,17 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	if len(req.Search) > 255 {
 		return problem(400, "invalid_search", "Search is too long")
 	}
+	args := []any{"%" + req.Search + "%"}
+	filter := ` WHERE i.state='ready' AND i.filename ILIKE $1`
+	if req.StorageID != "" {
+		args = append(args, req.StorageID)
+		filter += ` AND i.storage_id=$2`
+	}
 	var total int
-	args := []any{"%" + req.Search + "%", req.StorageID}
-	filter := ` WHERE i.state='ready' AND i.filename ILIKE $1 AND ($2='' OR i.storage_id::text=$2)`
 	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images i"+filter, args...).Scan(&total); err != nil {
 		return err
 	}
-	rows, err := s.db.Query(r.Context(), `SELECT i.id,i.filename,i.storage_id,s.name,i.mime,i.extension,i.size,i.width,i.height,i.sha256,i.created_at FROM images i JOIN storages s ON s.id=i.storage_id`+filter+` ORDER BY i.created_at DESC,i.id LIMIT 24 OFFSET $3`, append(args, (req.Page-1)*24)...)
+	rows, err := s.db.Query(r.Context(), `SELECT i.id,i.filename,i.storage_id,s.name,i.mime,i.extension,i.size,i.width,i.height,i.sha256,i.created_at FROM images i JOIN storages s ON s.id=i.storage_id`+filter+` ORDER BY i.created_at DESC,i.id LIMIT 24 OFFSET $`+strconv.Itoa(len(args)+1), append(args, (req.Page-1)*24)...)
 	if err != nil {
 		return err
 	}
@@ -192,6 +197,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		v.URL = s.imageURL(v.ID, v.Extension)
+		v.ThumbnailURL = "/t/" + v.ID + "." + v.Extension
 		v.Markdown = "![" + markdownAlt(v.Filename) + "](" + v.URL + ")"
 		list = append(list, v)
 	}
@@ -241,11 +247,7 @@ func (s *Server) removeImage(ctx context.Context, id string, staleOnly bool) err
 	if _, err = tx.Exec(ctx, "UPDATE images SET state='deleting' WHERE id=$1", id); err != nil {
 		return err
 	}
-	v, err := s.storage(ctx, storageID)
-	if err != nil {
-		return err
-	}
-	b, err := s.backend(v)
+	_, b, err := s.storageAndBackend(ctx, storageID)
 	if err != nil {
 		return err
 	}
@@ -256,7 +258,12 @@ func (s *Server) removeImage(ctx context.Context, id string, staleOnly bool) err
 	if _, err = tx.Exec(ctx, "DELETE FROM images WHERE id=$1", id); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.forgetImage(id)
+	_ = os.Remove(s.thumbnailPath(id))
+	return nil
 }
 
 func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
@@ -266,50 +273,51 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
 	if uuid.Validate(id) != nil {
 		return problem(404, "image_not_found", "Image not found")
 	}
-	var storageID, key, mime, expectedExt, sum string
-	var size int64
-	var created time.Time
-	err := s.db.QueryRow(r.Context(), "SELECT storage_id,object_key,mime,extension,size,sha256,created_at FROM images WHERE id=$1 AND state='ready'", id).Scan(&storageID, &key, &mime, &expectedExt, &size, &sum, &created)
-	if errors.Is(err, pgx.ErrNoRows) || ext != "."+expectedExt && err == nil {
+	entry, ok := s.cachedImage(id)
+	if !ok {
+		var err error
+		entry, err = s.loadImage(r.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return problem(404, "image_not_found", "Image not found")
+		}
+		if err != nil {
+			return err
+		}
+		s.cacheImage(id, entry)
+	}
+	if ext != "."+entry.extension {
 		return problem(404, "image_not_found", "Image not found")
 	}
-	if err != nil {
-		return err
-	}
-	v, err := s.storage(r.Context(), storageID)
-	if err != nil {
-		return err
-	}
-	b, err := s.backend(v)
+	_, b, err := s.storageAndBackend(r.Context(), entry.storageID)
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
-	if link := b.PublicURL(key); link != "" {
+	if link := b.PublicURL(entry.key); link != "" {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.Redirect(w, r, link, http.StatusTemporaryRedirect)
 		return nil
 	}
-	etag := `"` + sum + `"`
+	etag := `"` + entry.sha256 + `"`
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(304)
 		return nil
 	}
-	obj, err := b.Open(r.Context(), key)
+	obj, err := b.Open(r.Context(), entry.key)
 	if err != nil {
 		slog.Error("object read failed", "image_id", id, "error", err)
 		return problem(502, "image_unavailable", "Image storage is temporarily unavailable")
 	}
 	defer obj.Close()
-	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Type", entry.mime)
 	w.Header().Set("Content-Disposition", `inline; filename="`+id+ext+`"`)
 	if f, ok := obj.(*os.File); ok {
-		http.ServeContent(w, r, file, created, f)
+		http.ServeContent(w, r, file, entry.created, f)
 		return nil
 	}
-	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("Content-Length", strconv.FormatInt(entry.size, 10))
 	if r.Method == "HEAD" {
 		return nil
 	}
@@ -317,6 +325,118 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
 		slog.Warn("image response interrupted", "image_id", id, "error", err)
 	}
 	return nil
+}
+
+func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) error {
+	file := r.PathValue("file")
+	ext := path.Ext(file)
+	id := strings.TrimSuffix(file, ext)
+	if uuid.Validate(id) != nil {
+		return problem(404, "image_not_found", "Image not found")
+	}
+	entry, ok := s.cachedImage(id)
+	if !ok {
+		var err error
+		entry, err = s.loadImage(r.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return problem(404, "image_not_found", "Image not found")
+		}
+		if err != nil {
+			return err
+		}
+		s.cacheImage(id, entry)
+	}
+	if ext != "."+entry.extension {
+		return problem(404, "image_not_found", "Image not found")
+	}
+	if int64(entry.width)*int64(entry.height) > 40_000_000 {
+		http.Redirect(w, r, s.imageURL(id, entry.extension), http.StatusTemporaryRedirect)
+		return nil
+	}
+	cachePath := s.thumbnailPath(id)
+	if _, err := os.Stat(cachePath); errors.Is(err, os.ErrNotExist) {
+		select {
+		case s.thumbnailSlots <- struct{}{}:
+			defer func() { <-s.thumbnailSlots }()
+		case <-r.Context().Done():
+			return r.Context().Err()
+		}
+		if _, err := os.Stat(cachePath); errors.Is(err, os.ErrNotExist) {
+			if err = s.createThumbnail(r.Context(), entry, cachePath); err != nil {
+				slog.Warn("thumbnail generation failed", "image_id", id, "error", err)
+				http.Redirect(w, r, s.imageURL(id, entry.extension), http.StatusTemporaryRedirect)
+				return nil
+			}
+		} else if err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	etag := `"` + entry.sha256 + "-thumb" + `"`
+	w.Header().Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+	http.ServeFile(w, r, cachePath)
+	return nil
+}
+
+func (s *Server) createThumbnail(ctx context.Context, entry cachedImage, target string) error {
+	_, backend, err := s.storageAndBackend(ctx, entry.storageID)
+	if err != nil {
+		return err
+	}
+	object, err := backend.Open(ctx, entry.key)
+	if err != nil {
+		return err
+	}
+	defer object.Close()
+	source, _, err := image.Decode(object)
+	if err != nil {
+		return err
+	}
+	width, height := source.Bounds().Dx(), source.Bounds().Dy()
+	if width > 480 {
+		height = height * 480 / width
+		width = 480
+	}
+	if height > 480 {
+		width = width * 480 / height
+		height = 480
+	}
+	if width < 1 {
+		width = 1
+	}
+	if height < 1 {
+		height = 1
+	}
+	resized := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.Draw(resized, resized.Bounds(), image.White, image.Point{}, draw.Src)
+	xdraw.ApproxBiLinear.Scale(resized, resized.Bounds(), source, source.Bounds(), draw.Over, nil)
+	if err = os.MkdirAll(filepath.Dir(target), 0750); err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(target), ".thumbnail-*.part")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temporary.Name())
+	if err = jpeg.Encode(temporary, resized, &jpeg.Options{Quality: 82}); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err = temporary.Sync(); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err = temporary.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temporary.Name(), target)
 }
 
 func (s *Server) CleanupLoop(ctx context.Context) {

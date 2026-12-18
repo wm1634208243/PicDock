@@ -1,6 +1,7 @@
 package app
 
 import (
+	"container/list"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -29,12 +30,36 @@ import (
 var schema string
 
 type Server struct {
-	cfg           Config
-	db            *pgxpool.Pool
-	cipher        cipher.AEAD
-	loginMu       sync.Mutex
-	loginAttempts map[string]attempt
-	uploadSlots   chan struct{}
+	cfg             Config
+	db              *pgxpool.Pool
+	cipher          cipher.AEAD
+	loginMu         sync.Mutex
+	loginAttempts   map[string]attempt
+	uploadSlots     chan struct{}
+	thumbnailSlots  chan struct{}
+	imageCacheMu    sync.Mutex
+	imageCache      map[string]*list.Element
+	imageCacheOrder *list.List
+	storageCacheMu  sync.RWMutex
+	storageCache    map[string]cachedStorage
+}
+
+type cachedImage struct {
+	storageID string
+	key       string
+	mime      string
+	extension string
+	size      int64
+	width     int
+	height    int
+	sha256    string
+	created   time.Time
+	expires   time.Time
+}
+
+type cachedStorage struct {
+	record  storageRecord
+	backend *storage.Backend
 }
 
 type attempt struct {
@@ -58,7 +83,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4)}
+	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 1), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage)}
 	block, err := aes.NewCipher(cfg.EncryptionKey)
 	if err == nil {
 		s.cipher, err = cipher.NewGCM(block)
@@ -190,6 +215,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/tokens/create", s.wrap(s.admin(s.createToken)))
 	mux.HandleFunc("POST /api/tokens/revoke", s.wrap(s.admin(s.revokeToken)))
 	mux.HandleFunc("GET /i/{file}", s.wrap(s.serveImage))
+	mux.HandleFunc("GET /t/{file}", s.wrap(s.serveThumbnail))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, problem(404, "not_found", "API endpoint not found"))
 	})

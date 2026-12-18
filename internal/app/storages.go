@@ -157,6 +157,7 @@ func (s *Server) deleteStorage(w http.ResponseWriter, r *http.Request) error {
 	if tag.RowsAffected() == 0 {
 		return problem(409, "default_storage", "Select another default storage before removing this one")
 	}
+	s.forgetStorage(req.ID)
 	return respond(w, 200, map[string]bool{"deleted": true})
 }
 
@@ -170,11 +171,7 @@ func (s *Server) testStorage(w http.ResponseWriter, r *http.Request) error {
 	if err := parseID(req.ID); err != nil {
 		return err
 	}
-	v, err := s.storage(r.Context(), req.ID)
-	if err != nil {
-		return err
-	}
-	b, err := s.backend(v)
+	_, b, err := s.storageAndBackend(r.Context(), req.ID)
 	if err != nil {
 		return err
 	}

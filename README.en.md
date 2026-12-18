@@ -62,6 +62,8 @@ picDock/
     └── minio/       # Optional MinIO data
 ```
 
+Gallery thumbnails are generated on demand and cached in `data/uploads/.thumbnails/`. The gallery uses previews up to 480 pixels. Images larger than 40 megapixels use the original image. Deleting an image removes its cached thumbnail. The cache can be safely deleted and will be rebuilt as the gallery is viewed.
+
 A one-shot `permissions` service prepares the upload directory for container UID 10001. The application container runs as a non-root user. PostgreSQL manages its directory with its own container user.
 
 ## Storage configuration
