@@ -1,0 +1,19 @@
+{
+  "name": "picgo-plugin-picdock",
+  "version": "0.1.0",
+  "description": "Upload images to a self-hosted picDock server",
+  "main": "index.js",
+  "keywords": [
+    "picgo",
+    "picgo-plugin",
+    "picdock"
+  ],
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18"
+  },
+  "picgo": {
+    "gui": true,
+    "cli": true
+  }
+}

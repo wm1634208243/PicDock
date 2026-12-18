@@ -1,0 +1,279 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Each integration run gets an isolated schema in the configured test database.
+func testServer(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL is required for PostgreSQL integration tests")
+	}
+	ctx := context.Background()
+	base, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemaName := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err = base.Exec(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		t.Fatal(err)
+	}
+	databaseURL, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := databaseURL.Query()
+	query.Set("search_path", schemaName)
+	databaseURL.RawQuery = query.Encode()
+	appCfg := Config{
+		DatabaseURL:    databaseURL.String(),
+		PublicURL:      "http://localhost",
+		UploadDir:      t.TempDir(),
+		AdminUser:      "admin",
+		AdminPassword:  "test-admin-password",
+		EncryptionKey:  bytes.Repeat([]byte{1}, 32),
+		MaxUploadBytes: 1024 * 1024,
+	}
+	s, err := New(ctx, appCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var activeSchema string
+	if err := s.db.QueryRow(ctx, "SELECT current_schema()").Scan(&activeSchema); err != nil || activeSchema != schemaName {
+		t.Fatalf("integration schema isolation failed: %s, %v", activeSchema, err)
+	}
+	server := httptest.NewServer(s.Routes())
+	s.cfg.PublicURL = server.URL
+	t.Cleanup(func() {
+		server.Close()
+		s.Close()
+		base.Exec(ctx, "DROP SCHEMA "+schemaName+" CASCADE")
+		base.Close()
+	})
+	return s, server
+}
+
+func requestJSON(t *testing.T, client *http.Client, base, path string, body any, cookie *http.Cookie, expected int) map[string]any {
+	t.Helper()
+	data, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", base+"/api/"+path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var result map[string]any
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != expected {
+		t.Fatalf("%s: status=%d want=%d, body=%v", path, resp.StatusCode, expected, result)
+	}
+	return result
+}
+
+func loginTest(t *testing.T, server *httptest.Server) *http.Cookie {
+	t.Helper()
+	payload := `{"username":"admin","password":"test-admin-password"}`
+	resp, err := http.Post(server.URL+"/api/login", "application/json", strings.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("login failed: %d", resp.StatusCode)
+	}
+	for _, c := range resp.Cookies() {
+		if c.Name == "picdock_session" {
+			if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+				t.Fatal("insecure session cookie")
+			}
+			return c
+		}
+	}
+	t.Fatal("missing session cookie")
+	return nil
+}
+
+func pngBytes(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 20, 10))
+	img.Set(0, 0, color.RGBA{R: 100, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func uploadTest(t *testing.T, server *httptest.Server, cookie *http.Cookie, token, storageID string, data []byte, expected int) map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	part, err := writer.CreateFormFile("file", "test-image.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part.Write(data)
+	if storageID != "" {
+		writer.WriteField("storage_id", storageID)
+	}
+	writer.Close()
+	req, _ := http.NewRequest("POST", server.URL+"/api/upload", &buf)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var result map[string]any
+	json.NewDecoder(resp.Body).Decode(&result)
+	if resp.StatusCode != expected {
+		t.Fatalf("upload status=%d want=%d body=%v", resp.StatusCode, expected, result)
+	}
+	return result
+}
+
+func TestImageAndTokenLifecycle(t *testing.T) {
+	s, server := testServer(t)
+	client := server.Client()
+	requestJSON(t, client, server.URL, "images/list", map[string]any{}, nil, 401)
+	cookie := loginTest(t, server)
+	tokenResult := requestJSON(t, client, server.URL, "tokens/create", map[string]string{"name": "PicGo"}, cookie, 201)["data"].(map[string]any)
+	token := tokenResult["token"].(string)
+	var saved string
+	if err := s.db.QueryRow(context.Background(), "SELECT hash FROM upload_tokens WHERE id=$1", tokenResult["id"]).Scan(&saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved == token || saved != tokenHash(token) {
+		t.Fatal("upload token is not hashed")
+	}
+	picture := pngBytes(t)
+	uploaded := uploadTest(t, server, nil, token, "", picture, 201)["data"].(map[string]any)
+	imageURL := uploaded["url"].(string)
+	resp, err := client.Get(imageURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !bytes.Equal(got, picture) {
+		t.Fatal("image direct URL mismatch")
+	}
+	req, _ := http.NewRequest("GET", imageURL, nil)
+	req.Header.Set("If-None-Match", resp.Header.Get("ETag"))
+	cached, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached.Body.Close()
+	if cached.StatusCode != 304 {
+		t.Fatal("missing conditional response")
+	}
+	listed := requestJSON(t, client, server.URL, "images/list", map[string]any{"search": "test-image"}, cookie, 200)["data"].(map[string]any)
+	if listed["total"].(float64) != 1 {
+		t.Fatal(listed)
+	}
+	// Upload-only credentials cannot access administration.
+	req, _ = http.NewRequest("POST", server.URL+"/api/images/list", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+token)
+	denied, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied.Body.Close()
+	if denied.StatusCode != 401 {
+		t.Fatal("upload token accessed administration")
+	}
+	requestJSON(t, client, server.URL, "tokens/revoke", map[string]any{"id": tokenResult["id"]}, cookie, 200)
+	uploadTest(t, server, nil, token, "", picture, 401)
+	uploadTest(t, server, cookie, "", "", []byte("not an image"), 400)
+	requestJSON(t, client, server.URL, "images/delete", map[string]any{"id": uploaded["id"]}, cookie, 200)
+	requestJSON(t, client, server.URL, "images/delete", map[string]any{"id": uploaded["id"]}, cookie, 200)
+	removed, err := client.Get(imageURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed.Body.Close()
+	if removed.StatusCode != 404 {
+		t.Fatal("deleted image remained public")
+	}
+}
+
+func TestDefaultStorageAndCleanup(t *testing.T) {
+	s, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+	first := uploadTest(t, server, cookie, "", "", pngBytes(t), 201)["data"].(map[string]any)
+	second := requestJSON(t, client, server.URL, "storages/create", map[string]any{"name": "Second", "kind": "local", "config": map[string]any{}}, cookie, 201)["data"].(map[string]any)
+	requestJSON(t, client, server.URL, "storages/default", map[string]any{"id": second["id"]}, cookie, 200)
+	resp, err := client.Get(first["url"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal("default storage change broke historical image")
+	}
+	requestJSON(t, client, server.URL, "storages/delete", map[string]any{"id": first["storage_id"]}, cookie, 409)
+	requestJSON(t, client, server.URL, "storages/delete", map[string]any{"id": second["id"]}, cookie, 409)
+	requestJSON(t, client, server.URL, "storages/test", map[string]any{"id": second["id"]}, cookie, 200)
+	// Simulate an interrupted upload and verify durable cleanup.
+	if _, err = s.db.Exec(context.Background(), "UPDATE images SET state='pending',created_at=$1 WHERE id=$2", time.Now().Add(-2*time.Hour), first["id"]); err != nil {
+		t.Fatal(err)
+	}
+	s.cleanup(context.Background())
+	var count int
+	if err = s.db.QueryRow(context.Background(), "SELECT COUNT(*) FROM images WHERE id=$1", first["id"]).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("stale pending record remains: %v", err)
+	}
+	requestJSON(t, client, server.URL, "storages/delete", map[string]any{"id": first["storage_id"]}, cookie, 200)
+}
+
+func TestCSRFAndValidation(t *testing.T) {
+	_, server := testServer(t)
+	cookie := loginTest(t, server)
+	req, _ := http.NewRequest("POST", server.URL+"/api/tokens/create", strings.NewReader(`{"name":"cross-site"}`))
+	req.AddCookie(cookie)
+	req.Header.Set("Origin", "https://other.example")
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatal("cross-site write accepted")
+	}
+	requestJSON(t, server.Client(), server.URL, "images/delete", map[string]string{"id": "not-a-uuid"}, cookie, 400)
+	requestJSON(t, server.Client(), server.URL, "images/list", map[string]any{"page": 99999999}, cookie, 400)
+	requestJSON(t, server.Client(), server.URL, "storages/create", map[string]any{"name": "bad", "kind": "local", "config": map[string]string{"prefix": "../escape"}}, cookie, 400)
+}

@@ -1,2 +1,255 @@
 # picDock
-Self-hosted image hosting with web uploads, PicGo integration, PostgreSQL, local/S3/MinIO/OSS storage, and Docker Compose deployment.
+
+[English](README.en.md) · 简体中文
+
+自托管图床，支持网页上传、图片直链和 PicGo。使用 Vue 3、Go 与 PostgreSQL，可将图片保存在本地磁盘、MinIO、Amazon S3 或阿里云 OSS。
+
+## 功能
+
+- 网页拖拽、多文件上传、图片预览、文件名搜索、存储筛选和分页。
+- 一键复制直链及 Markdown，按图片删除文件。
+- 多存储实例、默认上传存储切换、连接测试，以及上传时指定存储。
+- PicGo 本地插件，支持桌面端和 PicGo Core。
+- 管理员登录、会话 Cookie、独立的上传凭证及凭证撤销。
+- PostgreSQL 保存元数据，存储凭证使用 AES-256-GCM 加密，上传凭证使用 SHA-256 摘要保存。
+- Docker Compose 部署，持久化目录通过相对路径挂载。
+
+当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP，默认单文件上限 20 MB，可配置为 1–512 MB。上传时校验图片格式与尺寸，上限为一亿像素。
+
+## 快速部署
+
+准备 Docker Engine 和 Docker Compose v2，在部署机器运行下面的命令。
+
+```bash
+git clone https://github.com/wm1634208243/picDock.git
+cd picDock
+cp .env.example .env
+```
+
+编辑 `.env`，填写以下必填项。密码示例是生成命令，请将运行结果填入文件。
+
+| 变量                | 配置方式                                                             |
+| ------------------- | -------------------------------------------------------------------- |
+| `PUBLIC_URL`        | 本地使用 `http://localhost:8080`，生产填写 `https://img.example.com` |
+| `ADMIN_USERNAME`    | 首次启动的管理员用户名，默认 `admin`                                 |
+| `ADMIN_PASSWORD`    | 首次启动的管理员密码，12–72 字节，可用 `openssl rand -hex 24` 生成   |
+| `ENCRYPTION_KEY`    | 运行 `openssl rand -base64 32`，保存输出的完整一行                   |
+| `POSTGRES_PASSWORD` | 运行 `openssl rand -hex 24`，使用单独生成的密码                      |
+
+`POSTGRES_USER` 和 `POSTGRES_DB` 默认均为 `picdock`。Compose 使用数据库连接 URL，数据库密码建议使用上面的十六进制生成方式。自定义密码包含 URL 保留字符时，需自行对连接 URL 中的密码进行百分号编码。
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f app
+```
+
+打开 `PUBLIC_URL` 对应的网址，使用 `.env` 中的管理员账号登录。默认存储为本地磁盘，上传后即可复制图片直链。
+
+`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。
+
+## 数据目录
+
+所有持久化挂载源都以 `./data/` 开头。单个 `compose.yaml` 部署时，相对路径以该文件所在目录为基准。
+
+```text
+picDock/
+├── compose.yaml
+├── .env
+└── data/
+    ├── postgres/    # PostgreSQL 数据
+    ├── uploads/     # 本地图片，按存储实例 UUID 隔离
+    └── minio/       # 可选 MinIO 数据
+```
+
+Compose 包含一次性的 `permissions` 服务，为本地上传目录设置容器 UID 10001 的写权限。应用容器使用非 root 用户运行。PostgreSQL 使用自己的容器用户管理其目录。
+
+## 配置存储
+
+登录后进入「存储空间」，点击「添加存储」。先创建 Bucket，再保存配置，运行「测试连接」验证写入、读取和删除权限，之后可设为默认存储。
+
+| 类型        | Endpoint                                  | Region              | 其他配置                                            |
+| ----------- | ----------------------------------------- | ------------------- | --------------------------------------------------- |
+| 本地磁盘    | 无需配置                                  | 无需配置            | 自动使用 `./data/uploads/<storage-id>/`             |
+| MinIO       | 如 `http://minio:9000`                    | 通常 `us-east-1`    | Bucket、Access Key、Secret Key，自动使用 path-style |
+| Amazon S3   | 可留空                                    | 如 `ap-southeast-1` | Bucket、Access Key、Secret Key                      |
+| S3 兼容服务 | 服务提供的 HTTP(S) Endpoint               | 按服务要求填写      | 可启用 path-style                                   |
+| 阿里云 OSS  | 如 `https://oss-cn-hangzhou.aliyuncs.com` | 可留空              | Bucket、AccessKey ID、AccessKey Secret              |
+
+Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部的目录，例如 `images/blog`。
+
+「公开访问域名」为可选项，应指向 Bucket 根路径，例如 `https://cdn.example.com`。配置后，图片直链会重定向到该域名，目标文件需要允许公开读取。留空时，picDock 通过服务端凭证读取对象，适合私有 Bucket。
+
+每张图片的直链格式为 `PUBLIC_URL/i/<uuid>.<extension>`。网页和 PicGo 使用同一格式。切换默认存储后，已有图片继续从各自所属的存储读取。
+
+存储配置保存后固定。需要调整 Endpoint、凭证或路径时，创建新的存储实例并切换默认存储。旧实例保留到其图片清空后再删除。首版通过这种方式保护历史图片与存储路径的对应关系，跨存储迁移留待后续版本实现。
+
+### 使用 Compose 自带的 MinIO
+
+在 `.env` 中设置 `MINIO_ROOT_PASSWORD`，至少 8 个字符，建议使用 `openssl rand -hex 24` 生成。
+
+```bash
+docker compose --profile minio up -d --build
+```
+
+本机访问 `http://localhost:9001`，使用 `MINIO_ROOT_USER` 与 `MINIO_ROOT_PASSWORD` 登录 MinIO 控制台，创建 `picdock` Bucket。远程服务器可通过 SSH 转发控制台端口。
+
+```bash
+ssh -L 9001:127.0.0.1:9001 user@your-server
+```
+
+然后在 picDock 添加 MinIO 存储。
+
+| 字段         | 值                              |
+| ------------ | ------------------------------- |
+| Endpoint     | `http://minio:9000`             |
+| Region       | `us-east-1`                     |
+| Bucket       | `picdock`                       |
+| Access Key   | `.env` 的 `MINIO_ROOT_USER`     |
+| Secret Key   | `.env` 的 `MINIO_ROOT_PASSWORD` |
+| 公开访问域名 | 留空                            |
+
+MinIO 的 9000 和 9001 端口默认仅绑定主机回环地址，应用容器通过 Compose 网络连接 MinIO。正式部署可在 MinIO 创建仅具有该 Bucket 所需读写删除权限的独立凭证，再将其填入 picDock。
+
+## PicGo 接入
+
+本仓库附带 `picgo-plugin-picdock/`，无需发布 npm 包即可导入使用。
+
+### PicGo 桌面端
+
+1. 下载或克隆本仓库。
+2. 在 PicGo「插件设置」中选择「导入本地插件」，选择仓库的 `picgo-plugin-picdock` 文件夹。
+3. 在图床设置中选择 `picDock`，填写下面的参数。
+4. 保存并设为默认图床，选择图片上传。
+
+| 字段       | 填写内容                                           |
+| ---------- | -------------------------------------------------- |
+| Server URL | 如 `https://img.example.com`，填写站点根地址       |
+| Token      | picDock「上传凭证」页面创建的凭证                  |
+| Storage ID | 可选，留空使用默认存储，可通过存储列表 API 查看 ID |
+
+### PicGo Core
+
+```bash
+npm install -g picgo
+picgo install ./picgo-plugin-picdock
+picgo set uploader picdock
+picgo use uploader picdock
+picgo upload ./photo.png
+```
+
+在仓库根目录运行安装命令。配置提示中填入 Server URL、Token 和可选 Storage ID。
+
+## HTTP 接口
+
+上传接口为 `POST /api/upload`，使用 `multipart/form-data`。`file` 为必填图片文件，`storage_id` 为可选字段。
+
+```bash
+curl -X POST 'https://img.example.com/api/upload' \
+  -H 'Authorization: Bearer YOUR_UPLOAD_TOKEN' \
+  -F 'file=@./photo.png'
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "33992331-dc45-4b01-9c85-fb38b4bf4ef0",
+    "url": "https://img.example.com/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png",
+    "markdown": "![photo.png](https://img.example.com/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png)",
+    "filename": "photo.png",
+    "size": 1024,
+    "width": 800,
+    "height": 600,
+    "storage_id": "870dbafd-6f43-4f22-9b4d-ff4117e1f482"
+  }
+}
+```
+
+上传凭证只具有上传权限，管理接口通过管理员会话鉴权。管理接口均使用 POST 和 JSON 请求体，图片直链使用公开 GET/HEAD。
+
+| 接口                    | 请求体                                       | 用途                                    |
+| ----------------------- | -------------------------------------------- | --------------------------------------- |
+| `/api/login`            | `{"username":"admin","password":"..."}`      | 登录并设置会话 Cookie                   |
+| `/api/logout`           | `{}`                                         | 注销当前会话                            |
+| `/api/session`          | `{}`                                         | 获取会话状态、站点 URL 和上传上限       |
+| `/api/images/list`      | `{"page":1,"search":"","storage_id":""}`     | 查询图片，每页 24 张                    |
+| `/api/images/delete`    | `{"id":"..."}`                               | 删除图片及存储对象，可重复调用          |
+| `/api/storages/list`    | `{}`                                         | 查询存储列表及 ID，密钥字段返回空字符串 |
+| `/api/storages/create`  | `{"name":"Blog","kind":"s3","config":{...}}` | 创建存储                                |
+| `/api/storages/default` | `{"id":"..."}`                               | 设置默认存储                            |
+| `/api/storages/test`    | `{"id":"..."}`                               | 写入、读取并删除临时测试对象            |
+| `/api/storages/delete`  | `{"id":"..."}`                               | 移除空的非默认存储                      |
+| `/api/tokens/list`      | `{}`                                         | 查询上传凭证信息                        |
+| `/api/tokens/create`    | `{"name":"MacBook PicGo"}`                   | 创建上传凭证，仅返回一次明文            |
+| `/api/tokens/revoke`    | `{"id":"..."}`                               | 撤销上传凭证                            |
+
+存储 `config` 支持 `endpoint`、`region`、`bucket`、`access_key`、`secret_key`、`prefix`、`public_url`、`path_style`。失败响应为 `{"success":false,"error":{"code":"...","message":"..."}}`。
+
+## HTTPS 与反向代理
+
+将 `PUBLIC_URL` 设为公网 HTTPS 域名，并将流量反向代理到应用容器的 8080 端口。下面是 Nginx 的站点配置片段，TLS 证书按你的服务器配置。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 21m;
+    proxy_read_timeout 180s;
+}
+```
+
+代理的请求大小上限应大于 `MAX_UPLOAD_MB`，预留约 1 MB multipart 开销。HTTPS 模式下，会话 Cookie 自动启用 `Secure`。
+
+## 备份和升级
+
+备份 PostgreSQL、图片存储和 `.env` 中的加密密钥。数据库元数据和文件存储需要配套恢复。对在线数据库使用 `pg_dump` 生成逻辑备份。
+
+```bash
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > backup.sql
+```
+
+本地图片保存在 `data/uploads/`。MinIO 数据保存在 `data/minio/`，在线备份使用对象存储支持的备份或复制方式。妥善保存原 `ENCRYPTION_KEY`，已有存储凭证需要该密钥解密。
+
+升级时先备份，然后执行以下命令。启动时自动执行数据库结构初始化和版本登记。
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+上传先登记 `pending` 记录，成功写入后转为 `ready`。后台每十分钟尝试清理一小时前中断的上传。删除操作先删除存储对象再移除记录，失败时可重试。
+
+## 本地开发与验证
+
+需要 Go 1.26.5+、Node.js 24 和 PostgreSQL 17。先创建 UTF-8 数据库。
+
+```bash
+npm ci --prefix web
+npm run build --prefix web
+export DATABASE_URL='postgres://picdock:password@localhost:5432/picdock?sslmode=disable'
+export PUBLIC_URL='http://localhost:8080'
+export ADMIN_PASSWORD='a-long-development-password'
+export ENCRYPTION_KEY="$(openssl rand -base64 32)"
+go run ./cmd/picdock
+```
+
+数据库服务需先启动，`picdock` 用户和数据库需提前创建。保留并复用开发环境的 `ENCRYPTION_KEY`。
+
+运行 Vite 热更新时设置 `PUBLIC_URL=http://localhost:5173`，Go 服务继续监听 8080，再在另一个终端启动 `npm run dev --prefix web`。从 `http://localhost:5173` 使用网页，Vite 会代理 API 和图片请求。
+
+```bash
+go vet ./...
+TEST_DATABASE_URL='postgres://picdock:password@localhost:5432/picdock_test?sslmode=disable' go test -race ./...
+node --test picgo-plugin-picdock/index.test.js
+```
+
+集成测试会在测试数据库创建并删除隔离 schema，需要测试用户拥有 schema 创建权限。设置 `TEST_S3_ENDPOINT`、`TEST_S3_ACCESS_KEY`、`TEST_S3_SECRET_KEY` 后，同时验证 MinIO 与 S3 适配器。该测试 Endpoint 使用本地 HTTP MinIO。
+
+CI 使用真实 PostgreSQL 和 MinIO 运行测试，构建前端、Go 二进制和 Docker 镜像，并通过 Compose 启动服务检查健康状态。OSS 适配器使用官方 SDK 和 HTTP 协议测试，实际阿里云账号的权限、Endpoint 与网络连通性需要在部署环境通过连接测试验证。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)

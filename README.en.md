@@ -1,0 +1,255 @@
+# picDock
+
+English · [简体中文](README.md)
+
+Self-hosted image hosting with browser uploads, direct image URLs, and PicGo integration. Built with Vue 3, Go, and PostgreSQL, with local disk, MinIO, Amazon S3, and Alibaba Cloud OSS storage.
+
+## Features
+
+- Drag-and-drop and multi-file uploads, image previews, filename search, storage filtering, and pagination.
+- Copy direct URLs and Markdown, and delete images together with their stored files.
+- Multiple storage instances, default storage selection, connectivity tests, and per-upload storage selection.
+- A bundled PicGo plugin for the desktop app and PicGo Core.
+- Administrator login, session cookies, upload-only tokens, and token revocation.
+- PostgreSQL metadata, AES-256-GCM encryption for storage credentials, and SHA-256 hashing for upload tokens.
+- Docker Compose deployment with relative bind mounts for persistent data.
+
+This release targets single-administrator deployments. Supported formats are JPEG, PNG, GIF, and WebP. The default upload limit is 20 MB per image, configurable from 1 to 512 MB. Upload validation checks the image format and dimensions, with a 100-megapixel limit.
+
+## Quick start
+
+Install Docker Engine and Docker Compose v2 on your deployment machine, then run the following commands.
+
+```bash
+git clone https://github.com/wm1634208243/picDock.git
+cd picDock
+cp .env.example .env
+```
+
+Edit `.env` and fill in the required settings below. Run the password generation commands and paste their output into the file.
+
+| Variable            | Configuration                                                                     |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `PUBLIC_URL`        | `http://localhost:8080` locally, or `https://img.example.com` in production       |
+| `ADMIN_USERNAME`    | Initial administrator username, defaults to `admin`                               |
+| `ADMIN_PASSWORD`    | Initial administrator password, 12–72 bytes, generate with `openssl rand -hex 24` |
+| `ENCRYPTION_KEY`    | Run `openssl rand -base64 32` and save the entire output line                     |
+| `POSTGRES_PASSWORD` | Generate a separate password with `openssl rand -hex 24`                          |
+
+`POSTGRES_USER` and `POSTGRES_DB` both default to `picdock`. Compose uses a database connection URL. A hexadecimal password generated above works directly. If a custom password contains URL-reserved characters, percent-encode the password in the connection URL.
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f app
+```
+
+Open the address configured in `PUBLIC_URL` and sign in with the administrator credentials from `.env`. Local disk is the initial default storage. Upload an image to obtain a direct URL.
+
+`PUBLIC_URL` must match the browser's actual scheme, hostname, and port. Deploy at the domain root. Changing this value affects newly returned image URLs. The initial administrator credentials are stored in PostgreSQL on first startup. Changes to the bootstrap credentials in `.env` take effect when initializing a new database.
+
+## Persistent data
+
+Every persistent bind mount starts with `./data/`. With a single `compose.yaml`, relative paths resolve against the directory containing that file.
+
+```text
+picDock/
+├── compose.yaml
+├── .env
+└── data/
+    ├── postgres/    # PostgreSQL data
+    ├── uploads/     # Local images, isolated by storage instance UUID
+    └── minio/       # Optional MinIO data
+```
+
+A one-shot `permissions` service prepares the upload directory for container UID 10001. The application container runs as a non-root user. PostgreSQL manages its directory with its own container user.
+
+## Storage configuration
+
+Sign in, open the storage page, and add a storage instance. Create the bucket first, save the configuration, then use the connection test to verify write, read, and delete permissions before making it the default.
+
+| Type                  | Endpoint                                           | Region                       | Other settings                                              |
+| --------------------- | -------------------------------------------------- | ---------------------------- | ----------------------------------------------------------- |
+| Local disk            | Automatic                                          | Automatic                    | Uses `./data/uploads/<storage-id>/`                         |
+| MinIO                 | For example `http://minio:9000`                    | Usually `us-east-1`          | Bucket, Access Key, Secret Key, automatic path-style access |
+| Amazon S3             | Optional                                           | For example `ap-southeast-1` | Bucket, Access Key, Secret Key                              |
+| S3-compatible service | Provider's HTTP(S) endpoint                        | As required by the provider  | Optional path-style access                                  |
+| Alibaba Cloud OSS     | For example `https://oss-cn-hangzhou.aliyuncs.com` | Optional                     | Bucket, AccessKey ID, AccessKey Secret                      |
+
+An endpoint contains the scheme and host, with an optional port. The path prefix is a directory inside the bucket, for example `images/blog`.
+
+The optional public URL points to the bucket root, for example `https://cdn.example.com`. When configured, image URLs redirect to that domain and objects need public-read access. Leave it empty to have picDock read objects using server-side credentials, including from private buckets.
+
+Image URLs use the format `PUBLIC_URL/i/<uuid>.<extension>`. Browser uploads and PicGo share this format. Each image retains its own storage instance, so existing images keep working after a default-storage change.
+
+Storage configuration is fixed after creation. To change an endpoint, credentials, or path, create a new instance and switch the default. Keep the old instance until its images have been removed. This initial implementation preserves the mapping between historical images and storage paths. Cross-storage migration is planned for a later release.
+
+### Bundled MinIO service
+
+Set `MINIO_ROOT_PASSWORD` in `.env` to at least 8 characters. Generate a value with `openssl rand -hex 24`.
+
+```bash
+docker compose --profile minio up -d --build
+```
+
+Open `http://localhost:9001` on the host, sign in with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, and create a bucket named `picdock`. For remote servers, forward the console port over SSH.
+
+```bash
+ssh -L 9001:127.0.0.1:9001 user@your-server
+```
+
+Add a MinIO instance in picDock using the following settings.
+
+| Field      | Value                             |
+| ---------- | --------------------------------- |
+| Endpoint   | `http://minio:9000`               |
+| Region     | `us-east-1`                       |
+| Bucket     | `picdock`                         |
+| Access Key | `MINIO_ROOT_USER` from `.env`     |
+| Secret Key | `MINIO_ROOT_PASSWORD` from `.env` |
+| Public URL | Leave empty                       |
+
+Ports 9000 and 9001 bind to the host loopback address by default. The application connects to MinIO over the Compose network. Production deployments can create dedicated MinIO credentials scoped to the required bucket read, write, and delete permissions and configure those in picDock.
+
+## PicGo integration
+
+The repository includes `picgo-plugin-picdock/`, which can be imported locally.
+
+### PicGo desktop
+
+1. Download or clone this repository.
+2. Open PicGo's plugin settings, choose the local-plugin import option, and select the `picgo-plugin-picdock` directory.
+3. Select `picDock` in the uploader settings and configure the fields below.
+4. Save, make it the default uploader, and upload an image.
+
+| Field      | Value                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| Server URL | Site origin, for example `https://img.example.com`                                           |
+| Token      | Create a token on picDock's upload-token page                                                |
+| Storage ID | Optional, defaults to the current default storage. Retrieve IDs through the storage-list API |
+
+### PicGo Core
+
+```bash
+npm install -g picgo
+picgo install ./picgo-plugin-picdock
+picgo set uploader picdock
+picgo use uploader picdock
+picgo upload ./photo.png
+```
+
+Run the plugin installation command from the repository root. Enter the server URL, token, and optional storage ID at the configuration prompts.
+
+## HTTP API
+
+Use `POST /api/upload` with `multipart/form-data`. The image file field is `file`; `storage_id` is optional.
+
+```bash
+curl -X POST 'https://img.example.com/api/upload' \
+  -H 'Authorization: Bearer YOUR_UPLOAD_TOKEN' \
+  -F 'file=@./photo.png'
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "33992331-dc45-4b01-9c85-fb38b4bf4ef0",
+    "url": "https://img.example.com/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png",
+    "markdown": "![photo.png](https://img.example.com/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png)",
+    "filename": "photo.png",
+    "size": 1024,
+    "width": 800,
+    "height": 600,
+    "storage_id": "870dbafd-6f43-4f22-9b4d-ff4117e1f482"
+  }
+}
+```
+
+Upload tokens grant upload access. Management APIs authenticate with an administrator session cookie. Management requests use POST and JSON bodies. Public image URLs support GET and HEAD.
+
+| Endpoint                | Request body                                 | Purpose                                                     |
+| ----------------------- | -------------------------------------------- | ----------------------------------------------------------- |
+| `/api/login`            | `{"username":"admin","password":"..."}`      | Sign in and set the session cookie                          |
+| `/api/logout`           | `{}`                                         | End the current session                                     |
+| `/api/session`          | `{}`                                         | Return session status, public URL, and upload limit         |
+| `/api/images/list`      | `{"page":1,"search":"","storage_id":""}`     | Query images, 24 per page                                   |
+| `/api/images/delete`    | `{"id":"..."}`                               | Delete the image and stored object, supports retries        |
+| `/api/storages/list`    | `{}`                                         | List storage instances and IDs, credential fields are empty |
+| `/api/storages/create`  | `{"name":"Blog","kind":"s3","config":{...}}` | Create storage                                              |
+| `/api/storages/default` | `{"id":"..."}`                               | Select default storage                                      |
+| `/api/storages/test`    | `{"id":"..."}`                               | Write, read, and delete a temporary test object             |
+| `/api/storages/delete`  | `{"id":"..."}`                               | Remove an empty, non-default storage instance               |
+| `/api/tokens/list`      | `{}`                                         | List upload-token metadata                                  |
+| `/api/tokens/create`    | `{"name":"MacBook PicGo"}`                   | Create a token and return its plaintext once                |
+| `/api/tokens/revoke`    | `{"id":"..."}`                               | Revoke an upload token                                      |
+
+Storage `config` accepts `endpoint`, `region`, `bucket`, `access_key`, `secret_key`, `prefix`, `public_url`, and `path_style`. Error responses use `{"success":false,"error":{"code":"...","message":"..."}}`.
+
+## HTTPS and reverse proxy
+
+Set `PUBLIC_URL` to the public HTTPS origin and proxy requests to the application's port 8080. The following Nginx location block can be used inside a server configured with your TLS certificate.
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 21m;
+    proxy_read_timeout 180s;
+}
+```
+
+Set the proxy's body-size limit above `MAX_UPLOAD_MB`, allowing roughly 1 MB of multipart overhead. Session cookies automatically use `Secure` when `PUBLIC_URL` uses HTTPS.
+
+## Backups and upgrades
+
+Back up PostgreSQL, image storage, and the encryption key from `.env`. Restore metadata together with its corresponding files. Use `pg_dump` for a logical backup of a running PostgreSQL database.
+
+```bash
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > backup.sql
+```
+
+Local images are stored in `data/uploads/`. MinIO data is stored in `data/minio/`; use supported object-storage backup or replication procedures for online backups. Preserve the original `ENCRYPTION_KEY` to decrypt existing storage credentials.
+
+Back up before upgrading, then run the following commands. Database initialization and schema-version registration happen automatically at startup.
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Uploads register a `pending` record before writing the object, then transition to `ready`. A background task runs every ten minutes to clean up interrupted uploads older than one hour. Image deletion removes the object before removing its database record, allowing failed deletions to be retried.
+
+## Local development and verification
+
+Use Go 1.26.5+, Node.js 24, and PostgreSQL 17. Create a UTF-8 database first.
+
+```bash
+npm ci --prefix web
+npm run build --prefix web
+export DATABASE_URL='postgres://picdock:password@localhost:5432/picdock?sslmode=disable'
+export PUBLIC_URL='http://localhost:8080'
+export ADMIN_PASSWORD='a-long-development-password'
+export ENCRYPTION_KEY="$(openssl rand -base64 32)"
+go run ./cmd/picdock
+```
+
+Start PostgreSQL and create the `picdock` role and database beforehand. Save and reuse your development `ENCRYPTION_KEY`.
+
+For Vite hot reload, set `PUBLIC_URL=http://localhost:5173`, keep the Go server listening on port 8080, and run `npm run dev --prefix web` in another terminal. Open `http://localhost:5173`; Vite proxies API and image requests.
+
+```bash
+go vet ./...
+TEST_DATABASE_URL='postgres://picdock:password@localhost:5432/picdock_test?sslmode=disable' go test -race ./...
+node --test picgo-plugin-picdock/index.test.js
+```
+
+Integration tests create and remove isolated schemas in the test database. The test role needs schema-creation permission. Set `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY`, and `TEST_S3_SECRET_KEY` to also test the MinIO and S3 adapters against a local HTTP MinIO instance.
+
+CI uses real PostgreSQL and MinIO, builds the frontend, Go binary, and Docker image, then starts the application through Compose and checks its health. The OSS adapter uses the official SDK and HTTP protocol tests. Verify actual Alibaba Cloud permissions, endpoints, and connectivity through the storage connection test in your deployment environment.
+
+## License
+
+[Apache License 2.0](LICENSE)

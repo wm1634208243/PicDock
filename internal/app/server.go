@@ -1,0 +1,270 @@
+package app
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/wm1634208243/picDock/internal/storage"
+	"github.com/wm1634208243/picDock/internal/web"
+	"golang.org/x/crypto/bcrypt"
+)
+
+//go:embed schema.sql
+var schema string
+
+type Server struct {
+	cfg           Config
+	db            *pgxpool.Pool
+	cipher        cipher.AEAD
+	loginMu       sync.Mutex
+	loginAttempts map[string]attempt
+	uploadSlots   chan struct{}
+}
+
+type attempt struct {
+	count int
+	until time.Time
+}
+
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *apiError) Error() string                    { return e.message }
+func problem(status int, code, message string) error { return &apiError{status, code, message} }
+
+type handler func(http.ResponseWriter, *http.Request) error
+
+func New(ctx context.Context, cfg Config) (*Server, error) {
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4)}
+	block, err := aes.NewCipher(cfg.EncryptionKey)
+	if err == nil {
+		s.cipher, err = cipher.NewGCM(block)
+	}
+	if err == nil {
+		err = s.migrate(ctx)
+	}
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Server) Close() { s.db.Close() }
+
+func (s *Server) migrate(ctx context.Context) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(762019832)"); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, schema); err != nil {
+		return err
+	}
+	var count int
+	if err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM admins").Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if len(s.cfg.AdminPassword) < 12 || len(s.cfg.AdminPassword) > 72 {
+			return errors.New("initial ADMIN_PASSWORD must contain 12–72 bytes")
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(s.cfg.AdminPassword), bcrypt.DefaultCost)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO admins(username,password_hash) VALUES ($1,$2)", s.cfg.AdminUser, string(hash)); err != nil {
+			return err
+		}
+	}
+	if err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM storages").Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		encrypted, err := s.encrypt(storage.Config{})
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO storages(id,name,kind,config,is_default) VALUES ($1,'Local','local',$2,TRUE)", uuid.NewString(), encrypted); err != nil {
+			return err
+		}
+	}
+	// Detect a changed encryption key before accepting requests.
+	rows, err := tx.Query(ctx, "SELECT config FROM storages")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var data []byte
+		if err = rows.Scan(&data); err != nil {
+			break
+		}
+		if _, err = s.decrypt(data); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return fmt.Errorf("storage encryption key check failed: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Server) encrypt(c storage.Config) ([]byte, error) {
+	data, err := json.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, s.cipher.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return s.cipher.Seal(nonce, nonce, data, nil), nil
+}
+
+func (s *Server) decrypt(data []byte) (storage.Config, error) {
+	var c storage.Config
+	n := s.cipher.NonceSize()
+	if len(data) < n {
+		return c, errors.New("invalid encrypted config")
+	}
+	plain, err := s.cipher.Open(nil, data[:n], data[n:], nil)
+	if err != nil {
+		return c, err
+	}
+	err = json.Unmarshal(plain, &c)
+	return c, err
+}
+
+func (s *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.wrap(func(w http.ResponseWriter, r *http.Request) error {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.db.Ping(ctx); err != nil {
+			return problem(503, "database_unavailable", "Database unavailable")
+		}
+		return respond(w, 200, map[string]string{"status": "ok"})
+	}))
+	mux.HandleFunc("POST /api/login", s.wrap(s.login))
+	mux.HandleFunc("POST /api/logout", s.wrap(s.admin(s.logout)))
+	mux.HandleFunc("POST /api/session", s.wrap(s.admin(s.session)))
+	mux.HandleFunc("POST /api/upload", s.wrap(s.uploadAuth(s.upload)))
+	mux.HandleFunc("POST /api/images/list", s.wrap(s.admin(s.listImages)))
+	mux.HandleFunc("POST /api/images/delete", s.wrap(s.admin(s.deleteImage)))
+	mux.HandleFunc("POST /api/storages/list", s.wrap(s.admin(s.listStorages)))
+	mux.HandleFunc("POST /api/storages/create", s.wrap(s.admin(s.createStorage)))
+	mux.HandleFunc("POST /api/storages/default", s.wrap(s.admin(s.defaultStorage)))
+	mux.HandleFunc("POST /api/storages/delete", s.wrap(s.admin(s.deleteStorage)))
+	mux.HandleFunc("POST /api/storages/test", s.wrap(s.admin(s.testStorage)))
+	mux.HandleFunc("POST /api/tokens/list", s.wrap(s.admin(s.listTokens)))
+	mux.HandleFunc("POST /api/tokens/create", s.wrap(s.admin(s.createToken)))
+	mux.HandleFunc("POST /api/tokens/revoke", s.wrap(s.admin(s.revokeToken)))
+	mux.HandleFunc("GET /i/{file}", s.wrap(s.serveImage))
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, problem(404, "not_found", "API endpoint not found"))
+	})
+	mux.Handle("/", web.Handler())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) wrap(h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				slog.Error("request panic", "path", r.URL.Path, "panic", v)
+				writeError(w, errors.New("unexpected error"))
+			}
+		}()
+		if err := h(w, r); err != nil {
+			writeError(w, err)
+		}
+	}
+}
+
+func respond(w http.ResponseWriter, status int, data any) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	return json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	e := &apiError{500, "internal_error", "The operation failed. Check server logs and retry."}
+	if !errors.As(err, &e) {
+		e = &apiError{500, "internal_error", "The operation failed. Check server logs and retry."}
+		slog.Error("request failed", "error", err)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(e.status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": map[string]string{"code": e.code, "message": e.message}})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return problem(400, "invalid_request", "Invalid JSON request")
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		return problem(400, "invalid_request", "Expected a single JSON object")
+	}
+	return nil
+}
+
+func parseID(value string) error {
+	if _, err := uuid.Parse(value); err != nil {
+		return problem(400, "invalid_id", "Invalid identifier")
+	}
+	return nil
+}
+func tokenHash(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+func randomSecret() string {
+	data := make([]byte, 32)
+	if _, err := rand.Read(data); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(data)
+}
+func (s *Server) imageURL(id, ext string) string { return s.cfg.PublicURL + "/i/" + id + "." + ext }
+func validName(name string) bool                 { return strings.TrimSpace(name) != "" && len(name) <= 120 }

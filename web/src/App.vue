@@ -1,0 +1,1236 @@
+<script setup>
+import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import {
+  Anchor,
+  Images,
+  HardDrive,
+  KeyRound,
+  ArrowUpRight,
+  UploadCloud,
+  Plus,
+  Search,
+  Copy,
+  Check,
+  X,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  Menu,
+  ExternalLink,
+  LoaderCircle,
+  Server,
+  ShieldCheck,
+  ImagePlus,
+  Code,
+  CheckCircle2,
+} from "@lucide/vue";
+
+const section = ref("images");
+const authenticated = ref(false);
+const booting = ref(true);
+const mobileNav = ref(false);
+const loginForm = reactive({ username: "admin", password: "" });
+const busy = ref(false);
+const notice = ref(null);
+let noticeTimer;
+let searchTimer;
+const info = ref({ max_upload_mb: 20, public_url: location.origin });
+const storages = ref([]);
+const tokens = ref([]);
+const images = ref([]);
+const total = ref(0);
+const page = ref(1);
+const search = ref("");
+const filterStorage = ref("");
+const uploadStorage = ref("");
+const loadingImages = ref(false);
+let imageRequest = 0;
+const uploader = ref(null);
+const uploading = ref(false);
+const dragging = ref(false);
+const uploadResults = ref([]);
+const selectedImage = ref(null);
+const showStorageForm = ref(false);
+const storageForm = reactive({
+  name: "",
+  kind: "minio",
+  config: {
+    endpoint: "",
+    region: "",
+    bucket: "",
+    access_key: "",
+    secret_key: "",
+    prefix: "",
+    public_url: "",
+    path_style: false,
+  },
+});
+const storageBusy = ref(false);
+const testing = ref("");
+const showTokenForm = ref(false);
+const tokenName = ref("");
+const newToken = ref("");
+const tokenBusy = ref(false);
+const copied = ref("");
+const confirmation = ref(null);
+const confirming = ref(false);
+const defaultStorage = computed(() => storages.value.find((s) => s.is_default));
+const sectionTitle = computed(
+  () =>
+    ({
+      images: "图片库",
+      storages: "存储空间",
+      tokens: "上传凭证",
+      guide: "接入指南",
+    })[section.value],
+);
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / 24)));
+const uploadEndpoint = computed(() => info.value.public_url + "/api/upload");
+const curlExample = computed(
+  () =>
+    `curl -X POST '${uploadEndpoint.value}' \\\n  -H 'Authorization: Bearer YOUR_TOKEN' \\\n  -F 'file=@photo.png'`,
+);
+const fields = [
+  {
+    key: "endpoint",
+    label: "Endpoint",
+    placeholder: "https://s3.ap-southeast-1.amazonaws.com",
+  },
+  { key: "region", label: "Region", placeholder: "ap-southeast-1" },
+  { key: "bucket", label: "Bucket", placeholder: "picdock" },
+  { key: "prefix", label: "路径前缀", placeholder: "images（可选）" },
+  { key: "access_key", label: "Access Key", placeholder: "Access Key ID" },
+  { key: "secret_key", label: "Secret Key", placeholder: "Secret Access Key" },
+  {
+    key: "public_url",
+    label: "公开访问域名（可选）",
+    placeholder: "https://cdn.example.com",
+  },
+];
+
+function notify(message, error = false) {
+  notice.value = { message, error };
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    notice.value = null;
+  }, 6500);
+}
+async function api(path, body = {}) {
+  const isForm = body instanceof FormData;
+  const response = await fetch("/api/" + path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: isForm ? {} : { "Content-Type": "application/json" },
+    body: isForm ? body : JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    if (response.status === 401) authenticated.value = false;
+    throw new Error(result.error?.message || "请求失败，请重试");
+  }
+  return result.data;
+}
+async function initialize() {
+  try {
+    info.value = await api("session");
+    authenticated.value = true;
+    await refresh();
+  } catch (error) {
+    if (authenticated.value) notify(error.message, true);
+  } finally {
+    booting.value = false;
+  }
+}
+async function login() {
+  busy.value = true;
+  try {
+    await api("login", loginForm);
+    loginForm.password = "";
+    authenticated.value = true;
+    info.value = await api("session");
+    await refresh();
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    busy.value = false;
+  }
+}
+async function logout() {
+  try {
+    await api("logout");
+    authenticated.value = false;
+    newToken.value = "";
+    uploadResults.value = [];
+    selectedImage.value = null;
+  } catch (error) {
+    notify(error.message, true);
+  }
+}
+async function refresh() {
+  await Promise.all([loadImages(), loadStorages(), loadTokens()]);
+}
+async function loadStorages() {
+  storages.value = await api("storages/list");
+}
+async function loadTokens() {
+  tokens.value = await api("tokens/list");
+}
+async function loadImages() {
+  const request = ++imageRequest;
+  loadingImages.value = true;
+  try {
+    const data = await api("images/list", {
+      page: page.value,
+      search: search.value,
+      storage_id: filterStorage.value,
+    });
+    if (request === imageRequest) {
+      images.value = data.items;
+      total.value = data.total;
+    }
+  } finally {
+    if (request === imageRequest) loadingImages.value = false;
+  }
+}
+function changeSection(value) {
+  section.value = value;
+  mobileNav.value = false;
+}
+function searchImages() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    page.value = 1;
+    loadImages().catch((e) => notify(e.message, true));
+  }, 250);
+}
+async function changePage(value) {
+  page.value = value;
+  try {
+    await loadImages();
+  } catch (e) {
+    notify(e.message, true);
+  }
+}
+async function upload(files) {
+  if (uploading.value) return;
+  const list = Array.from(files || []);
+  if (!list.length) return;
+  uploading.value = true;
+  uploadResults.value = [];
+  try {
+    for (const file of list) {
+      if (file.size > info.value.max_upload_mb * 1024 * 1024) {
+        uploadResults.value.push({
+          name: file.name,
+          error: `文件超过 ${info.value.max_upload_mb} MB`,
+        });
+        continue;
+      }
+      const form = new FormData();
+      form.append("file", file);
+      if (uploadStorage.value) form.append("storage_id", uploadStorage.value);
+      try {
+        const result = await api("upload", form);
+        uploadResults.value.push({ name: file.name, ...result });
+      } catch (error) {
+        uploadResults.value.push({ name: file.name, error: error.message });
+      }
+    }
+    page.value = 1;
+    await Promise.all([loadImages(), loadStorages()]);
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    uploading.value = false;
+    if (uploader.value) uploader.value.value = "";
+  }
+}
+function onDrop(event) {
+  dragging.value = false;
+  upload(event.dataTransfer.files);
+}
+async function copy(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    copied.value = value;
+    setTimeout(() => {
+      copied.value = "";
+    }, 2000);
+    notify("已复制到剪贴板");
+  } catch {
+    notify("复制失败，请手动选择链接复制", true);
+  }
+}
+function bytes(value) {
+  return value < 1024
+    ? `${value} B`
+    : value < 1048576
+      ? `${(value / 1024).toFixed(1)} KB`
+      : `${(value / 1048576).toFixed(1)} MB`;
+}
+function date(value) {
+  return value
+    ? new Intl.DateTimeFormat("zh-CN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(value))
+    : "尚未使用";
+}
+function ask(title, message, action) {
+  confirmation.value = { title, message, action };
+}
+async function confirmAction() {
+  confirming.value = true;
+  try {
+    await confirmation.value.action();
+    confirmation.value = null;
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    confirming.value = false;
+  }
+}
+function deleteImage(image) {
+  ask(
+    "删除这张图片？",
+    `“${image.filename}”将从存储中删除，现有直链将失效。`,
+    async () => {
+      await api("images/delete", { id: image.id });
+      selectedImage.value = null;
+      if (images.value.length === 1 && page.value > 1) page.value--;
+      await Promise.all([loadImages(), loadStorages()]);
+      notify("图片已删除");
+    },
+  );
+}
+async function createStorage() {
+  storageBusy.value = true;
+  try {
+    await api("storages/create", storageForm);
+    await loadStorages();
+    showStorageForm.value = false;
+    storageForm.name = "";
+    Object.assign(storageForm.config, {
+      endpoint: "",
+      region: "",
+      bucket: "",
+      access_key: "",
+      secret_key: "",
+      prefix: "",
+      public_url: "",
+      path_style: false,
+    });
+    notify("存储已添加，可以测试连接后设为默认");
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    storageBusy.value = false;
+  }
+}
+async function testStorage(storage) {
+  testing.value = storage.id;
+  try {
+    await api("storages/test", { id: storage.id });
+    notify(`${storage.name} 读写和删除测试通过`);
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    testing.value = "";
+  }
+}
+async function setDefault(storage) {
+  try {
+    await api("storages/default", { id: storage.id });
+    await loadStorages();
+    notify("默认存储已更新");
+  } catch (error) {
+    notify(error.message, true);
+  }
+}
+function deleteStorage(storage) {
+  ask(
+    "移除这个存储？",
+    `将移除“${storage.name}”的配置。含有图片的存储需要先清空图片。`,
+    async () => {
+      await api("storages/delete", { id: storage.id });
+      await loadStorages();
+      if (uploadStorage.value === storage.id) uploadStorage.value = "";
+      if (filterStorage.value === storage.id) {
+        filterStorage.value = "";
+        await loadImages();
+      }
+      notify("存储已移除");
+    },
+  );
+}
+async function createToken() {
+  tokenBusy.value = true;
+  try {
+    const result = await api("tokens/create", { name: tokenName.value });
+    newToken.value = result.token;
+    tokenName.value = "";
+    await loadTokens();
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    tokenBusy.value = false;
+  }
+}
+function revokeToken(token) {
+  ask(
+    "撤销这个凭证？",
+    `使用“${token.name}”的 PicGo 或其他客户端将无法继续上传。`,
+    async () => {
+      await api("tokens/revoke", { id: token.id });
+      await loadTokens();
+      notify("凭证已撤销");
+    },
+  );
+}
+function escape(event) {
+  if (event.key === "Escape" && !confirming.value) {
+    confirmation.value = null;
+    selectedImage.value = null;
+    if (!storageBusy.value) showStorageForm.value = false;
+    if (!tokenBusy.value) {
+      showTokenForm.value = false;
+      newToken.value = "";
+    }
+  }
+}
+onMounted(() => {
+  initialize();
+  window.addEventListener("keydown", escape);
+});
+onUnmounted(() => {
+  clearTimeout(noticeTimer);
+  clearTimeout(searchTimer);
+  window.removeEventListener("keydown", escape);
+});
+</script>
+
+<template>
+  <div v-if="booting" class="boot">
+    <LoaderCircle class="spin" :size="26" /><span>picDock</span>
+  </div>
+  <main v-else-if="!authenticated" class="login-page">
+    <div class="login-brand">
+      <Anchor :size="28" /><span>picDock<span class="brand-dot">.</span></span>
+    </div>
+    <section class="login-card">
+      <span class="eyebrow">YOUR IMAGES, YOUR SPACE</span>
+      <h1>欢迎回到你的图坞。</h1>
+      <p>登录，管理你的图片与存储。</p>
+      <form @submit.prevent="login">
+        <label
+          >用户名<input
+            v-model="loginForm.username"
+            autocomplete="username"
+            required
+            maxlength="120"
+            autofocus
+        /></label>
+        <label
+          >密码<input
+            v-model="loginForm.password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="72"
+        /></label>
+        <button class="primary full" :disabled="busy">
+          <LoaderCircle v-if="busy" :size="17" class="spin" />{{
+            busy ? "正在登录" : "登录 picDock"
+          }}<ArrowUpRight v-if="!busy" :size="18" />
+        </button>
+      </form>
+    </section>
+    <footer>picDock · 自托管图片空间</footer>
+  </main>
+  <div v-else class="app-shell">
+    <button
+      v-if="mobileNav"
+      class="nav-scrim"
+      aria-label="关闭导航"
+      @click="mobileNav = false"
+    ></button>
+    <aside class="sidebar" :class="{ open: mobileNav }">
+      <a href="#" class="brand" @click.prevent="changeSection('images')"
+        ><Anchor :size="27" /><span
+          >picDock<span class="brand-dot">.</span></span
+        ></a
+      >
+      <div class="workspace">
+        <span class="workspace-icon">P</span>
+        <div><strong>我的图坞</strong><small>个人工作空间</small></div>
+        <ShieldCheck :size="16" />
+      </div>
+      <span class="nav-label">工作空间</span>
+      <nav aria-label="主导航">
+        <button
+          :class="{ active: section === 'images' }"
+          @click="changeSection('images')"
+        >
+          <Images :size="19" />图片库
+        </button>
+        <button
+          :class="{ active: section === 'storages' }"
+          @click="changeSection('storages')"
+        >
+          <HardDrive :size="19" />存储空间<span class="nav-count">{{
+            storages.length
+          }}</span>
+        </button>
+        <button
+          :class="{ active: section === 'tokens' }"
+          @click="changeSection('tokens')"
+        >
+          <KeyRound :size="19" />上传凭证
+        </button>
+      </nav>
+      <span class="nav-label second-label">连接与帮助</span>
+      <nav>
+        <button
+          :class="{ active: section === 'guide' }"
+          @click="changeSection('guide')"
+        >
+          <Code :size="19" />接入指南<ArrowUpRight :size="14" class="nav-end" />
+        </button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="storage-indicator">
+          <span class="status-dot"></span>
+          <div>
+            <small>当前默认存储</small
+            ><strong>{{ defaultStorage?.name || "加载中" }}</strong>
+          </div>
+          <HardDrive :size="17" />
+        </div>
+        <button class="account" @click="logout">
+          <span class="avatar">A</span>
+          <div><strong>管理员</strong><small>退出登录</small></div>
+          <LogOut :size="17" />
+        </button>
+      </div>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="breadcrumb">
+          <button
+            class="icon-button mobile-menu"
+            aria-label="打开导航"
+            @click="mobileNav = true"
+          >
+            <Menu :size="20" /></button
+          ><span>工作空间</span><span class="breadcrumb-slash">/</span
+          ><strong>{{ sectionTitle }}</strong>
+        </div>
+        <div class="topbar-right">
+          <span class="private-label"
+            ><ShieldCheck :size="14" /> 私有管理空间</span
+          ><span class="small-avatar">A</span>
+        </div>
+      </header>
+      <main class="content">
+        <template v-if="section === 'images'">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">IMAGE LIBRARY</div>
+              <h1>每一张图片，都有归处<span class="heading-dot">。</span></h1>
+              <p>上传、整理，一键分享你的图片。</p>
+            </div>
+            <button
+              class="primary"
+              :disabled="uploading"
+              @click="uploader.click()"
+            >
+              <Plus :size="18" />上传图片
+            </button>
+          </div>
+          <section
+            class="upload-panel"
+            :class="{ dragging, uploading }"
+            @dragover.prevent="dragging = true"
+            @dragleave.prevent="dragging = false"
+            @drop.prevent="onDrop"
+          >
+            <div class="upload-mark">
+              <UploadCloud :size="27" :stroke-width="1.5" />
+            </div>
+            <div class="upload-copy">
+              <h2>
+                {{
+                  uploading ? "正在上传，请稍候…" : "把图片拖到这里，或点击上传"
+                }}
+              </h2>
+              <p>
+                支持 JPG、PNG、GIF、WebP，单张最大 {{ info.max_upload_mb }} MB
+              </p>
+              <div class="upload-storage">
+                <HardDrive :size="13" /><label for="upload-storage"
+                  >上传至</label
+                ><select
+                  id="upload-storage"
+                  v-model="uploadStorage"
+                  :disabled="uploading"
+                >
+                  <option value="">
+                    默认存储 · {{ defaultStorage?.name }}
+                  </option>
+                  <option v-for="s in storages" :key="s.id" :value="s.id">
+                    {{ s.name }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <button
+              class="secondary choose-file"
+              :disabled="uploading"
+              @click="uploader.click()"
+            >
+              <LoaderCircle v-if="uploading" class="spin" :size="16" /><Plus
+                v-else
+                :size="16"
+              />选择图片
+            </button>
+            <input
+              ref="uploader"
+              class="visually-hidden"
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              aria-label="选择上传图片"
+              @change="upload($event.target.files)"
+            />
+          </section>
+          <section
+            v-if="uploadResults.length"
+            class="upload-results"
+            aria-live="polite"
+          >
+            <div class="results-heading">
+              <strong>上传结果</strong
+              ><button
+                v-if="!uploading"
+                class="icon-button"
+                aria-label="收起上传结果"
+                @click="uploadResults = []"
+              >
+                <X :size="16" />
+              </button>
+            </div>
+            <div
+              v-for="(result, index) in uploadResults"
+              :key="index"
+              class="result-row"
+            >
+              <CheckCircle2
+                v-if="!result.error"
+                :size="17"
+                class="success-text"
+              /><X v-else :size="17" class="error-text" /><span>{{
+                result.name
+              }}</span
+              ><small v-if="result.error" class="error-text">{{
+                result.error
+              }}</small
+              ><template v-else
+                ><button class="text-button" @click="copy(result.url)">
+                  复制直链</button
+                ><button class="text-button" @click="copy(result.markdown)">
+                  Markdown
+                </button></template
+              >
+            </div>
+          </section>
+          <div class="library-toolbar">
+            <div class="library-label">
+              <h2>全部图片</h2>
+              <span>{{ total }}</span
+              ><LoaderCircle v-if="loadingImages" :size="15" class="spin" />
+            </div>
+            <div class="library-filters">
+              <label class="search-field"
+                ><Search :size="16" /><input
+                  v-model="search"
+                  placeholder="搜索文件名…"
+                  aria-label="搜索文件名"
+                  @input="searchImages" /></label
+              ><select
+                v-model="filterStorage"
+                aria-label="筛选存储"
+                @change="changePage(1)"
+              >
+                <option value="">全部存储</option>
+                <option v-for="s in storages" :key="s.id" :value="s.id">
+                  {{ s.name }}
+                </option>
+              </select>
+            </div>
+          </div>
+          <div v-if="images.length" class="image-grid">
+            <article v-for="img in images" :key="img.id" class="image-card">
+              <button
+                class="image-preview checkerboard"
+                :aria-label="'查看 ' + img.filename"
+                @click="selectedImage = img"
+              >
+                <img :src="img.url" :alt="img.filename" loading="lazy" /><span
+                  class="image-extension"
+                  >{{ img.extension.toUpperCase() }}</span
+                ><span class="image-open"><ArrowUpRight :size="17" /></span>
+              </button>
+              <div class="image-info">
+                <h3 :title="img.filename">{{ img.filename }}</h3>
+                <div class="image-meta">
+                  <span
+                    >{{ img.width }} × {{ img.height
+                    }}<span class="meta-dot">·</span>{{ bytes(img.size) }}</span
+                  ><button
+                    class="icon-button copy-image"
+                    :aria-label="'复制 ' + img.filename + ' 的直链'"
+                    @click="copy(img.url)"
+                  >
+                    <Check v-if="copied === img.url" :size="15" /><Copy
+                      v-else
+                      :size="15"
+                    />
+                  </button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <section v-else-if="!loadingImages" class="empty-state">
+            <div class="empty-icon">
+              <ImagePlus :size="31" :stroke-width="1.3" />
+            </div>
+            <h2>
+              {{
+                search || filterStorage
+                  ? "没有找到匹配的图片"
+                  : "你的图片库，从第一张开始"
+              }}
+            </h2>
+            <p>
+              {{
+                search || filterStorage
+                  ? "试试其他文件名或存储空间。"
+                  : "上传一张图片，即可获得可分享的直链。"
+              }}
+            </p>
+            <button
+              v-if="!search && !filterStorage"
+              class="text-button"
+              @click="uploader.click()"
+            >
+              上传第一张图片 <ArrowUpRight :size="15" />
+            </button>
+          </section>
+          <div v-if="total > 0" class="pagination">
+            <span>共 {{ total }} 张图片</span>
+            <div>
+              <button
+                class="icon-button"
+                aria-label="上一页"
+                :disabled="page <= 1 || loadingImages"
+                @click="changePage(page - 1)"
+              >
+                <ChevronLeft :size="18" /></button
+              ><span>{{ page }} / {{ totalPages }}</span
+              ><button
+                class="icon-button"
+                aria-label="下一页"
+                :disabled="page >= totalPages || loadingImages"
+                @click="changePage(page + 1)"
+              >
+                <ChevronRight :size="18" />
+              </button>
+            </div>
+          </div>
+        </template>
+        <template v-if="section === 'storages'">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">STORAGE</div>
+              <h1>图片的存储，由你决定。</h1>
+              <p>连接本地磁盘与对象存储，统一管理图片。</p>
+            </div>
+            <button class="primary" @click="showStorageForm = true">
+              <Plus :size="18" />添加存储
+            </button>
+          </div>
+          <div class="info-strip">
+            <ShieldCheck :size="18" />
+            <p>存储密钥加密保存。切换默认存储后，已有图片继续使用原存储。</p>
+          </div>
+          <div class="storage-grid">
+            <article v-for="s in storages" :key="s.id" class="storage-card">
+              <div class="storage-card-top">
+                <div class="storage-type-icon">
+                  <HardDrive v-if="s.kind === 'local'" :size="25" /><Server
+                    v-else
+                    :size="25"
+                  />
+                </div>
+                <span v-if="s.is_default" class="default-badge"
+                  ><span class="status-dot"></span>默认上传</span
+                >
+              </div>
+              <h2>{{ s.name }}</h2>
+              <span class="storage-kind">{{
+                {
+                  local: "本地磁盘",
+                  minio: "MinIO",
+                  s3: "Amazon S3 / S3 兼容",
+                  oss: "阿里云 OSS",
+                }[s.kind]
+              }}</span>
+              <dl>
+                <div>
+                  <dt>{{ s.kind === "local" ? "目录" : "Bucket" }}</dt>
+                  <dd>
+                    {{
+                      s.kind === "local"
+                        ? "./data/uploads/" + s.id.slice(0, 8) + "…"
+                        : s.config.bucket
+                    }}
+                  </dd>
+                </div>
+                <div>
+                  <dt>图片记录</dt>
+                  <dd>{{ s.image_count }} 张</dd>
+                </div>
+                <div v-if="s.config.endpoint">
+                  <dt>Endpoint</dt>
+                  <dd :title="s.config.endpoint">{{ s.config.endpoint }}</dd>
+                </div>
+              </dl>
+              <div class="storage-actions">
+                <button
+                  class="text-button"
+                  :disabled="testing === s.id"
+                  @click="testStorage(s)"
+                >
+                  <LoaderCircle
+                    v-if="testing === s.id"
+                    :size="14"
+                    class="spin"
+                  />{{ testing === s.id ? "测试中…" : "测试连接" }}</button
+                ><button
+                  v-if="!s.is_default"
+                  class="text-button"
+                  @click="setDefault(s)"
+                >
+                  设为默认</button
+                ><button
+                  v-if="!s.is_default"
+                  class="icon-button danger-hover"
+                  :aria-label="'移除存储 ' + s.name"
+                  @click="deleteStorage(s)"
+                >
+                  <Trash2 :size="16" />
+                </button>
+              </div>
+            </article>
+          </div>
+        </template>
+        <template v-if="section === 'tokens'">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">ACCESS TOKENS</div>
+              <h1>连接你的上传工具。</h1>
+              <p>为 PicGo、脚本和其他客户端创建独立的上传凭证。</p>
+            </div>
+            <button
+              class="primary"
+              @click="
+                showTokenForm = true;
+                newToken = '';
+              "
+            >
+              <Plus :size="18" />创建凭证
+            </button>
+          </div>
+          <div class="info-strip">
+            <KeyRound :size="18" />
+            <p>凭证仅用于上传图片。创建后显示一次，请妥善保存。</p>
+          </div>
+          <div v-if="tokens.length" class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>凭证名称</th>
+                  <th>创建时间</th>
+                  <th>最后使用</th>
+                  <th><span class="visually-hidden">操作</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="token in tokens" :key="token.id">
+                  <td>
+                    <span class="token-name"
+                      ><KeyRound :size="16" />{{ token.name }}</span
+                    >
+                  </td>
+                  <td>{{ date(token.created_at) }}</td>
+                  <td>{{ date(token.last_used_at) }}</td>
+                  <td>
+                    <button
+                      class="text-button danger-text"
+                      @click="revokeToken(token)"
+                    >
+                      撤销
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <section v-else class="empty-state">
+            <div class="empty-icon">
+              <KeyRound :size="30" :stroke-width="1.3" />
+            </div>
+            <h2>创建第一个上传凭证</h2>
+            <p>把图坞连接到 PicGo，让上传更顺手。</p>
+            <button class="text-button" @click="showTokenForm = true">
+              创建凭证 <ArrowUpRight :size="15" />
+            </button>
+          </section>
+        </template>
+        <template v-if="section === 'guide'">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">INTEGRATIONS</div>
+              <h1>从你习惯的地方上传。</h1>
+              <p>使用 PicGo 插件，或直接调用上传接口。</p>
+            </div>
+          </div>
+          <section class="guide-card">
+            <div class="guide-icon"><UploadCloud :size="23" /></div>
+            <h2>连接 PicGo</h2>
+            <p>
+              在项目仓库下载 <code>picgo-plugin-picdock</code> 文件夹，通过
+              PicGo 的「插件设置 → 导入本地插件」导入。然后在图床设置中选择
+              picDock。
+            </p>
+            <div class="config-line">
+              <span>Server URL</span><code>{{ info.public_url }}</code
+              ><button
+                class="icon-button"
+                aria-label="复制服务器地址"
+                @click="copy(info.public_url)"
+              >
+                <Copy :size="16" />
+              </button>
+            </div>
+            <div class="config-line">
+              <span>Token</span><span>在「上传凭证」中创建并复制</span
+              ><button class="text-button" @click="changeSection('tokens')">
+                管理凭证 <ArrowUpRight :size="14" />
+              </button>
+            </div>
+            <div class="config-line">
+              <span>Storage ID</span><span>可选，留空使用默认存储</span>
+            </div>
+            <a
+              class="text-button inline-link"
+              href="https://github.com/wm1634208243/picDock"
+              target="_blank"
+              rel="noopener noreferrer"
+              >查看项目与完整文档 <ExternalLink :size="14"
+            /></a>
+          </section>
+          <section class="guide-card">
+            <div class="guide-icon"><Code :size="23" /></div>
+            <h2>HTTP 上传接口</h2>
+            <p>
+              发送 <code>multipart/form-data</code> 请求，文件字段为
+              <code>file</code>，通过 Bearer Token 鉴权。响应中的
+              <code>data.url</code> 为图片直链。
+            </p>
+            <div class="code-block">
+              <button
+                class="icon-button"
+                aria-label="复制 curl 示例"
+                @click="copy(curlExample)"
+              >
+                <Copy :size="16" />
+              </button>
+              <pre>{{ curlExample }}</pre>
+            </div>
+            <p class="subtle">
+              可添加 <code>storage_id</code> 表单字段指定存储。支持
+              JPG、PNG、GIF 和 WebP。
+            </p>
+          </section>
+        </template>
+        <footer class="content-footer">
+          <span>picDock</span><span>你的图片，你的存储。</span
+          ><a
+            href="https://github.com/wm1634208243/picDock"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub <ArrowUpRight :size="12"
+          /></a>
+        </footer>
+      </main>
+    </div>
+  </div>
+  <div
+    v-if="notice"
+    role="status"
+    class="toast"
+    :class="{ error: notice.error }"
+  >
+    <CheckCircle2 v-if="!notice.error" :size="18" /><X
+      v-else
+      :size="18"
+    /><span>{{ notice.message }}</span
+    ><button class="icon-button" aria-label="关闭提示" @click="notice = null">
+      <X :size="15" />
+    </button>
+  </div>
+  <div
+    v-if="selectedImage"
+    class="modal-backdrop"
+    @click.self="selectedImage = null"
+  >
+    <section
+      class="modal image-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="图片详情"
+    >
+      <div class="modal-heading">
+        <h2>图片详情</h2>
+        <button
+          class="icon-button"
+          aria-label="关闭图片详情"
+          @click="selectedImage = null"
+        >
+          <X :size="20" />
+        </button>
+      </div>
+      <div class="detail-preview checkerboard">
+        <img :src="selectedImage.url" :alt="selectedImage.filename" />
+      </div>
+      <div class="detail-body">
+        <h3>{{ selectedImage.filename }}</h3>
+        <p>
+          {{ selectedImage.width }} × {{ selectedImage.height }} ·
+          {{ bytes(selectedImage.size) }} · {{ selectedImage.storage_name }}
+        </p>
+        <p class="subtle">{{ date(selectedImage.created_at) }}</p>
+        <label
+          >图片直链
+          <div class="copy-field">
+            <input
+              readonly
+              :value="selectedImage.url"
+              @focus="$event.target.select()"
+            /><button
+              class="icon-button"
+              aria-label="复制图片直链"
+              @click="copy(selectedImage.url)"
+            >
+              <Copy :size="17" />
+            </button></div
+        ></label>
+        <div class="detail-actions">
+          <button class="secondary" @click="copy(selectedImage.markdown)">
+            <Code :size="16" />复制 Markdown</button
+          ><a
+            class="secondary"
+            :href="selectedImage.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><ExternalLink :size="16" />打开原图</a
+          ><button
+            class="icon-button danger-hover"
+            aria-label="删除图片"
+            @click="deleteImage(selectedImage)"
+          >
+            <Trash2 :size="18" />
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div
+    v-if="showStorageForm"
+    class="modal-backdrop"
+    @click.self="!storageBusy && (showStorageForm = false)"
+  >
+    <section
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="添加存储"
+    >
+      <div class="modal-heading">
+        <h2>添加存储空间</h2>
+        <button
+          class="icon-button"
+          :disabled="storageBusy"
+          aria-label="关闭添加存储"
+          @click="showStorageForm = false"
+        >
+          <X :size="20" />
+        </button>
+      </div>
+      <form class="modal-body" @submit.prevent="createStorage">
+        <div class="form-row">
+          <label
+            >名称<input
+              v-model="storageForm.name"
+              placeholder="例如，博客图片"
+              required
+              maxlength="120" /></label
+          ><label
+            >存储类型<select v-model="storageForm.kind">
+              <option value="local">本地磁盘</option>
+              <option value="minio">MinIO</option>
+              <option value="s3">Amazon S3 / S3 兼容</option>
+              <option value="oss">阿里云 OSS</option>
+            </select></label
+          >
+        </div>
+        <template v-if="storageForm.kind !== 'local'"
+          ><label v-for="field in fields" :key="field.key"
+            >{{ field.label
+            }}<input
+              v-model="storageForm.config[field.key]"
+              :type="field.key === 'secret_key' ? 'password' : 'text'"
+              :placeholder="field.placeholder"
+              :required="
+                ['bucket', 'access_key', 'secret_key'].includes(field.key) ||
+                (field.key === 'endpoint' && storageForm.kind !== 's3')
+              "
+              autocomplete="off" /></label
+          ><label v-if="storageForm.kind === 's3'" class="checkbox-label"
+            ><input
+              v-model="storageForm.config.path_style"
+              type="checkbox"
+            />使用 Path-style 访问</label
+          >
+          <p class="form-help">
+            Bucket 需要提前创建。公开域名应指向 Bucket 根路径，留空时由 picDock
+            读取私有存储并返回图片。
+          </p></template
+        >
+        <p v-else class="form-help">
+          图片保存在挂载目录中的独立子目录，按存储实例隔离。
+        </p>
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="secondary"
+            :disabled="storageBusy"
+            @click="showStorageForm = false"
+          >
+            取消</button
+          ><button class="primary" :disabled="storageBusy">
+            <LoaderCircle v-if="storageBusy" :size="16" class="spin" />添加存储
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+  <div
+    v-if="showTokenForm"
+    class="modal-backdrop"
+    @click.self="!tokenBusy && ((showTokenForm = false), (newToken = ''))"
+  >
+    <section
+      class="modal small-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="创建上传凭证"
+    >
+      <div class="modal-heading">
+        <h2>{{ newToken ? "保存你的上传凭证" : "创建上传凭证" }}</h2>
+        <button
+          class="icon-button"
+          :disabled="tokenBusy"
+          aria-label="关闭凭证弹窗"
+          @click="
+            showTokenForm = false;
+            newToken = '';
+          "
+        >
+          <X :size="20" />
+        </button>
+      </div>
+      <div v-if="newToken" class="modal-body">
+        <p>请复制并保存此凭证，关闭后无法再次查看。</p>
+        <div class="copy-field secret-field">
+          <input
+            readonly
+            :value="newToken"
+            aria-label="新上传凭证"
+            @focus="$event.target.select()"
+          /><button
+            class="icon-button"
+            aria-label="复制上传凭证"
+            @click="copy(newToken)"
+          >
+            <Copy :size="17" />
+          </button>
+        </div>
+        <button
+          class="primary full"
+          @click="
+            showTokenForm = false;
+            newToken = '';
+          "
+        >
+          我已保存
+        </button>
+      </div>
+      <form v-else class="modal-body" @submit.prevent="createToken">
+        <label
+          >凭证名称<input
+            v-model="tokenName"
+            placeholder="例如，MacBook PicGo"
+            required
+            maxlength="120"
+        /></label>
+        <p class="form-help">为每个客户端创建独立凭证，方便单独撤销。</p>
+        <button class="primary full" :disabled="tokenBusy">
+          <LoaderCircle v-if="tokenBusy" :size="16" class="spin" />创建凭证
+        </button>
+      </form>
+    </section>
+  </div>
+  <div v-if="confirmation" class="modal-backdrop confirmation-backdrop">
+    <section
+      class="modal small-modal"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="confirmation.title"
+    >
+      <div class="modal-heading">
+        <h2>{{ confirmation.title }}</h2>
+      </div>
+      <div class="modal-body">
+        <p>{{ confirmation.message }}</p>
+        <div class="modal-actions">
+          <button
+            class="secondary"
+            :disabled="confirming"
+            @click="confirmation = null"
+          >
+            取消</button
+          ><button
+            class="danger-button"
+            :disabled="confirming"
+            @click="confirmAction"
+          >
+            <LoaderCircle v-if="confirming" :size="16" class="spin" />确认
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>

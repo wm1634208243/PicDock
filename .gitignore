@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+data/
+web/node_modules/
+web/dist/
+internal/web/assets/*
+!internal/web/assets/.gitkeep
+picdock
+*.log
+.DS_Store
+coverage.out

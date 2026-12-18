@@ -1,0 +1,212 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/aliyun/aliyun-oss-go-sdk/oss"
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+)
+
+var objectTransport = func() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return transport
+}()
+
+type Config struct {
+	Endpoint  string `json:"endpoint"`
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+	Prefix    string `json:"prefix"`
+	PublicURL string `json:"public_url"`
+	PathStyle bool   `json:"path_style"`
+}
+
+type Backend struct {
+	kind   string
+	root   string
+	config Config
+	s3     *minio.Client
+	oss    *oss.Bucket
+}
+
+func Validate(kind string, c Config) error {
+	if kind != "local" && kind != "minio" && kind != "s3" && kind != "oss" {
+		return errors.New("unsupported storage type")
+	}
+	if c.Prefix != "" {
+		for _, segment := range strings.Split(c.Prefix, "/") {
+			if segment == ".." || segment == "." || strings.ContainsAny(segment, "\\\x00") {
+				return errors.New("invalid object prefix")
+			}
+		}
+	}
+	if c.PublicURL != "" {
+		u, err := url.Parse(c.PublicURL)
+		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("invalid public URL")
+		}
+	}
+	if kind == "local" {
+		return nil
+	}
+	if c.Bucket == "" || c.AccessKey == "" || c.SecretKey == "" {
+		return errors.New("bucket and credentials are required")
+	}
+	if strings.ContainsAny(c.Bucket, "/\\\x00") {
+		return errors.New("invalid bucket name")
+	}
+	if kind == "s3" && c.Endpoint == "" && c.Region == "" {
+		return errors.New("S3 region is required")
+	}
+	if c.Endpoint == "" && kind != "s3" {
+		return errors.New("endpoint is required")
+	}
+	if c.Endpoint != "" {
+		u, err := url.Parse(c.Endpoint)
+		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.Path != "" && u.Path != "/" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("endpoint must be an HTTP(S) origin")
+		}
+	}
+	return nil
+}
+
+func New(kind, root string, c Config) (*Backend, error) {
+	if err := Validate(kind, c); err != nil {
+		return nil, err
+	}
+	b := &Backend{kind: kind, root: root, config: c}
+	switch kind {
+	case "local":
+		if err := os.MkdirAll(root, 0750); err != nil {
+			return nil, err
+		}
+	case "s3", "minio":
+		endpoint := c.Endpoint
+		if endpoint == "" {
+			endpoint = "https://s3." + c.Region + ".amazonaws.com"
+		}
+		u, _ := url.Parse(endpoint)
+		lookup := minio.BucketLookupAuto
+		if c.PathStyle || kind == "minio" {
+			lookup = minio.BucketLookupPath
+		}
+		client, err := minio.New(u.Host, &minio.Options{Creds: credentials.NewStaticV4(c.AccessKey, c.SecretKey, ""), Secure: u.Scheme == "https", Region: c.Region, BucketLookup: lookup, Transport: objectTransport})
+		if err != nil {
+			return nil, err
+		}
+		b.s3 = client
+	case "oss":
+		client, err := oss.New(c.Endpoint, c.AccessKey, c.SecretKey, oss.Timeout(15, 120))
+		if err != nil {
+			return nil, err
+		}
+		bucket, err := client.Bucket(c.Bucket)
+		if err != nil {
+			return nil, err
+		}
+		b.oss = bucket
+	}
+	return b, nil
+}
+
+func (b *Backend) objectKey(key string) string {
+	prefix := strings.Trim(b.config.Prefix, "/")
+	if prefix == "" {
+		return key
+	}
+	return prefix + "/" + key
+}
+
+func (b *Backend) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
+	key = b.objectKey(key)
+	switch b.kind {
+	case "local":
+		target := filepath.Join(b.root, filepath.FromSlash(key))
+		if err := os.MkdirAll(filepath.Dir(target), 0750); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(target+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		_, copyErr := io.Copy(f, r)
+		syncErr := f.Sync()
+		closeErr := f.Close()
+		if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
+			return err
+		}
+		return os.Rename(f.Name(), target)
+	case "s3", "minio":
+		_, err := b.s3.PutObject(ctx, b.config.Bucket, key, r, size, minio.PutObjectOptions{ContentType: contentType})
+		return err
+	case "oss":
+		return b.oss.PutObject(key, r, oss.ContentType(contentType), oss.WithContext(ctx))
+	}
+	return errors.New("unsupported storage")
+}
+
+func (b *Backend) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	key = b.objectKey(key)
+	switch b.kind {
+	case "local":
+		return os.Open(filepath.Join(b.root, filepath.FromSlash(key)))
+	case "s3", "minio":
+		obj, err := b.s3.GetObject(ctx, b.config.Bucket, key, minio.GetObjectOptions{})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := obj.Stat(); err != nil {
+			obj.Close()
+			return nil, err
+		}
+		return obj, nil
+	case "oss":
+		return b.oss.GetObject(key, oss.WithContext(ctx))
+	}
+	return nil, errors.New("unsupported storage")
+}
+
+func (b *Backend) Delete(ctx context.Context, key string) error {
+	key = b.objectKey(key)
+	switch b.kind {
+	case "local":
+		target := filepath.Join(b.root, filepath.FromSlash(key))
+		var failures []error
+		for _, file := range []string{target, target + ".part"} {
+			if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+				failures = append(failures, err)
+			}
+		}
+		return errors.Join(failures...)
+	case "s3", "minio":
+		return b.s3.RemoveObject(ctx, b.config.Bucket, key, minio.RemoveObjectOptions{})
+	case "oss":
+		return b.oss.DeleteObject(key, oss.WithContext(ctx))
+	}
+	return errors.New("unsupported storage")
+}
+
+func (b *Backend) PublicURL(key string) string {
+	if b.kind == "local" || b.config.PublicURL == "" {
+		return ""
+	}
+	parts := strings.Split(b.objectKey(key), "/")
+	for i := range parts {
+		parts[i] = url.PathEscape(parts[i])
+	}
+	return fmt.Sprintf("%s/%s", strings.TrimRight(b.config.PublicURL, "/"), strings.Join(parts, "/"))
+}
