@@ -56,7 +56,10 @@ services:
       retries: 10
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: picdock-minio:RELEASE.2025-10-15T17-29-55Z
+    build:
+      context: .
+      dockerfile: deploy/minio.Dockerfile
     profiles: [minio]
     restart: unless-stopped
     command: server /data --console-address ":9001"

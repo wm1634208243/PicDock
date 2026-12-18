@@ -92,7 +92,13 @@ Set `MINIO_ROOT_PASSWORD` in `.env` to at least 8 characters. Generate a value w
 docker compose --profile minio up -d --build
 ```
 
-Open `http://localhost:9001` on the host, sign in with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, and create a bucket named `picdock`. For remote servers, forward the console port over SSH.
+The optional MinIO service builds from a pinned official source release. The first build downloads Go dependencies and compiles the binaries. The image includes `mc`. Create the bucket with the following command.
+
+```bash
+docker compose exec minio sh -c 'mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/picdock'
+```
+
+Open `http://localhost:9001` on the host and sign in to the object browser with `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`. For remote servers, forward the console port over SSH.
 
 ```bash
 ssh -L 9001:127.0.0.1:9001 user@your-server
@@ -110,6 +116,8 @@ Add a MinIO instance in picDock using the following settings.
 | Public URL | Leave empty                       |
 
 Ports 9000 and 9001 bind to the host loopback address by default. The application connects to MinIO over the Compose network. Production deployments can create dedicated MinIO credentials scoped to the required bucket read, write, and delete permissions and configure those in picDock.
+
+The optional MinIO service and `mc` use the AGPL-3.0 license. Their licenses are included in the image. See `deploy/minio.Dockerfile` for the pinned versions and source URLs.
 
 ## PicGo integration
 

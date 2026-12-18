@@ -92,7 +92,13 @@ Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部
 docker compose --profile minio up -d --build
 ```
 
-本机访问 `http://localhost:9001`，使用 `MINIO_ROOT_USER` 与 `MINIO_ROOT_PASSWORD` 登录 MinIO 控制台，创建 `picdock` Bucket。远程服务器可通过 SSH 转发控制台端口。
+可选 MinIO 服务从固定的官方源码版本构建，首次构建需要下载 Go 依赖并编译。镜像包含 `mc`，使用以下命令创建 Bucket。
+
+```bash
+docker compose exec minio sh -c 'mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/picdock'
+```
+
+本机访问 `http://localhost:9001`，使用 `MINIO_ROOT_USER` 与 `MINIO_ROOT_PASSWORD` 登录对象浏览器。远程服务器可通过 SSH 转发控制台端口。
 
 ```bash
 ssh -L 9001:127.0.0.1:9001 user@your-server
@@ -110,6 +116,8 @@ ssh -L 9001:127.0.0.1:9001 user@your-server
 | 公开访问域名 | 留空                            |
 
 MinIO 的 9000 和 9001 端口默认仅绑定主机回环地址，应用容器通过 Compose 网络连接 MinIO。正式部署可在 MinIO 创建仅具有该 Bucket 所需读写删除权限的独立凭证，再将其填入 picDock。
+
+可选 MinIO 服务及 `mc` 使用 AGPL-3.0 协议，镜像内附许可证，构建版本与源码地址见 `deploy/minio.Dockerfile`。
 
 ## PicGo 接入
 
