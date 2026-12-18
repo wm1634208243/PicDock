@@ -6,7 +6,7 @@ web/node_modules/
 web/dist/
 internal/web/assets/*
 !internal/web/assets/.gitkeep
-picdock
+/picdock
 *.log
 .DS_Store
 coverage.out
