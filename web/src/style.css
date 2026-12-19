@@ -237,6 +237,20 @@ svg {
   background: #9fc6a4;
   display: inline-block;
 }
+.password-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 3px 14px;
+  background: none;
+  color: #8f9b92;
+  font-size: 11px;
+  text-align: left;
+}
+.password-link:hover {
+  color: #e1e8e2;
+}
 .account {
   display: flex;
   align-items: center;

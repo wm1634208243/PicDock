@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-      - run: npm ci && npm run build
+      - run: npm ci && npm test && npm run build
         working-directory: web
       - run: go vet ./...
       - name: Start MinIO for S3 integration tests

@@ -5,6 +5,11 @@ export default defineConfig({
   plugins: [vue()],
   build: { outDir: "../internal/web/assets", emptyOutDir: true },
   server: {
-    proxy: { "/api": "http://127.0.0.1:8080", "/i": "http://127.0.0.1:8080" },
+    proxy: {
+      "/api": "http://127.0.0.1:8080",
+      "/i": "http://127.0.0.1:8080",
+      "/t": "http://127.0.0.1:8080",
+    },
   },
+  test: { environment: "jsdom" },
 });

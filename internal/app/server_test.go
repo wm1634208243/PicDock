@@ -284,6 +284,55 @@ func TestDefaultStorageAndCleanup(t *testing.T) {
 	requestJSON(t, client, server.URL, "storages/delete", map[string]any{"id": first["storage_id"]}, cookie, 200)
 }
 
+func TestPasswordChange(t *testing.T) {
+	s, server := testServer(t)
+	client := server.Client()
+	requestJSON(t, client, server.URL, "password", map[string]string{"current_password": "test-admin-password", "new_password": "replacement-password"}, nil, 401)
+	cookie := loginTest(t, server)
+	requestJSON(t, client, server.URL, "password", map[string]string{"current_password": "wrong-password-xx", "new_password": "replacement-password"}, cookie, 401)
+	requestJSON(t, client, server.URL, "password", map[string]string{"current_password": "test-admin-password", "new_password": "short"}, cookie, 400)
+	requestJSON(t, client, server.URL, "password", map[string]string{"current_password": "test-admin-password", "new_password": "test-admin-password"}, cookie, 400)
+	req, _ := http.NewRequest("POST", server.URL+"/api/password", strings.NewReader(`{"current_password":"test-admin-password","new_password":"replacement-password"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	req.Header.Set("Origin", "https://other.example")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatal("cross-site password change accepted")
+	}
+	other := loginTest(t, server)
+	requestJSON(t, client, server.URL, "password", map[string]string{"current_password": "test-admin-password", "new_password": "replacement-password"}, cookie, 200)
+	var hash string
+	if err := s.db.QueryRow(context.Background(), "SELECT password_hash FROM admins WHERE username='admin'").Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	if hash == "replacement-password" || strings.HasPrefix(hash, "replacement") {
+		t.Fatal("admin password stored in plaintext")
+	}
+	requestJSON(t, client, server.URL, "session", map[string]any{}, cookie, 200)
+	requestJSON(t, client, server.URL, "session", map[string]any{}, other, 401)
+	oldLogin, err := http.Post(server.URL+"/api/login", "application/json", strings.NewReader(`{"username":"admin","password":"test-admin-password"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldLogin.Body.Close()
+	if oldLogin.StatusCode != 401 {
+		t.Fatal("old password still accepted")
+	}
+	newLogin, err := http.Post(server.URL+"/api/login", "application/json", strings.NewReader(`{"username":"admin","password":"replacement-password"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newLogin.Body.Close()
+	if newLogin.StatusCode != 200 {
+		t.Fatalf("new password login failed: %d", newLogin.StatusCode)
+	}
+}
+
 func TestCSRFAndValidation(t *testing.T) {
 	_, server := testServer(t)
 	cookie := loginTest(t, server)

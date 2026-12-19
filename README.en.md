@@ -10,7 +10,7 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 - Copy direct URLs and Markdown, and delete images together with their stored files.
 - Multiple storage instances, default storage selection, connectivity tests, and per-upload storage selection.
 - A bundled PicGo plugin for the desktop app and PicGo Core.
-- Administrator login, session cookies, upload-only tokens, and token revocation.
+- Administrator login, session cookies, in-app password changes, upload-only tokens, and token revocation.
 - PostgreSQL metadata, AES-256-GCM encryption for storage credentials, and SHA-256 hashing for upload tokens.
 - Docker Compose deployment with relative bind mounts for persistent data.
 
@@ -46,7 +46,7 @@ docker compose logs -f app
 
 Open the address configured in `PUBLIC_URL` and sign in with the administrator credentials from `.env`. Local disk is the initial default storage. Upload an image to obtain a direct URL.
 
-`PUBLIC_URL` must match the browser's actual scheme, hostname, and port. Deploy at the domain root. Changing this value affects newly returned image URLs. The initial administrator credentials are stored in PostgreSQL on first startup. Changes to the bootstrap credentials in `.env` take effect when initializing a new database.
+`PUBLIC_URL` must match the browser's actual scheme, hostname, and port. Deploy at the domain root. Changing this value affects newly returned image URLs. The initial administrator credentials are stored in PostgreSQL on first startup. Changes to the bootstrap credentials in `.env` take effect when initializing a new database. After signing in, the administrator can change the password in the web UI. New passwords must contain 12–72 bytes.
 
 ## Persistent data
 
@@ -183,6 +183,7 @@ Upload tokens grant upload access. Management APIs authenticate with an administ
 | `/api/login`            | `{"username":"admin","password":"..."}`      | Sign in and set the session cookie                          |
 | `/api/logout`           | `{}`                                         | End the current session                                     |
 | `/api/session`          | `{}`                                         | Return session status, public URL, and upload limit         |
+| `/api/password`         | `{"current_password":"...","new_password":"..."}` | Verify the current password and update the administrator password |
 | `/api/images/list`      | `{"page":1,"search":"","storage_id":""}`     | Query images, 24 per page                                   |
 | `/api/images/delete`    | `{"id":"..."}`                               | Delete the image and stored object, supports retries        |
 | `/api/storages/list`    | `{}`                                         | List storage instances and IDs, credential fields are empty |
@@ -248,11 +249,12 @@ go run ./cmd/picdock
 
 Start PostgreSQL and create the `picdock` role and database beforehand. Save and reuse your development `ENCRYPTION_KEY`.
 
-For Vite hot reload, set `PUBLIC_URL=http://localhost:5173`, keep the Go server listening on port 8080, and run `npm run dev --prefix web` in another terminal. Open `http://localhost:5173`; Vite proxies API and image requests.
+For Vite hot reload, set `PUBLIC_URL=http://localhost:5173`, keep the Go server listening on port 8080, and run `npm run dev --prefix web` in another terminal. Open `http://localhost:5173`; Vite proxies API, image, and thumbnail requests.
 
 ```bash
 go vet ./...
 TEST_DATABASE_URL='postgres://picdock:password@localhost:5432/picdock_test?sslmode=disable' go test -race ./...
+npm test --prefix web
 node --test picgo-plugin-picdock/index.test.js
 ```
 
