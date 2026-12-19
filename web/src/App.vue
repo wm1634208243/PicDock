@@ -82,6 +82,40 @@ const passwordForm = reactive({
 const copied = ref("");
 const confirmation = ref(null);
 const confirming = ref(false);
+const THEME_KEY = "picdock-admin-theme";
+const THEMES = ["magazine", "soft"];
+
+function readStoredTheme() {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (THEMES.includes(stored)) return stored;
+  } catch {
+    /* localStorage may be unavailable */
+  }
+  return "magazine";
+}
+
+function applyTheme(value) {
+  document.documentElement.dataset.theme = value;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content", value === "soft" ? "#efeaf8" : "#f3efe6");
+  }
+}
+
+const theme = ref(readStoredTheme());
+applyTheme(theme.value);
+
+function setTheme(value) {
+  if (!THEMES.includes(value)) return;
+  theme.value = value;
+  applyTheme(value);
+  try {
+    localStorage.setItem(THEME_KEY, value);
+  } catch {
+    /* keep the in-memory choice if persistence fails */
+  }
+}
 const defaultStorage = computed(() => storages.value.find((s) => s.is_default));
 const sectionTitle = computed(
   () =>
@@ -483,8 +517,30 @@ onUnmounted(() => {
     <LoaderCircle class="spin" :size="26" /><span>PicDock</span>
   </div>
   <main v-else-if="!authenticated" class="login-page">
-    <div class="login-brand">
-      <Anchor :size="28" /><span>PicDock<span class="brand-dot">.</span></span>
+    <div class="login-top">
+      <div class="login-brand">
+        <Anchor :size="28" /><span>PicDock<span class="brand-dot">.</span></span>
+      </div>
+      <div class="theme-switch" role="radiogroup" aria-label="界面风格">
+        <button
+          type="button"
+          role="radio"
+          :aria-checked="theme === 'magazine'"
+          :class="{ active: theme === 'magazine' }"
+          @click="setTheme('magazine')"
+        >
+          杂志风
+        </button>
+        <button
+          type="button"
+          role="radio"
+          :aria-checked="theme === 'soft'"
+          :class="{ active: theme === 'soft' }"
+          @click="setTheme('soft')"
+        >
+          浅色产品
+        </button>
+      </div>
     </div>
     <section class="login-card">
       <span class="eyebrow">YOUR IMAGES, YOUR SPACE</span>
@@ -567,6 +623,26 @@ onUnmounted(() => {
         </button>
       </nav>
       <div class="sidebar-bottom">
+        <div class="theme-switch sidebar-theme-switch" role="radiogroup" aria-label="界面风格">
+          <button
+            type="button"
+            role="radio"
+            :aria-checked="theme === 'magazine'"
+            :class="{ active: theme === 'magazine' }"
+            @click="setTheme('magazine')"
+          >
+            杂志风
+          </button>
+          <button
+            type="button"
+            role="radio"
+            :aria-checked="theme === 'soft'"
+            :class="{ active: theme === 'soft' }"
+            @click="setTheme('soft')"
+          >
+            浅色产品
+          </button>
+        </div>
         <div class="storage-indicator">
           <span class="status-dot"></span>
           <div>
@@ -598,6 +674,26 @@ onUnmounted(() => {
           ><strong>{{ sectionTitle }}</strong>
         </div>
         <div class="topbar-right">
+          <div class="theme-switch topbar-theme-switch" role="radiogroup" aria-label="界面风格">
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="theme === 'magazine'"
+              :class="{ active: theme === 'magazine' }"
+              @click="setTheme('magazine')"
+            >
+              杂志风
+            </button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="theme === 'soft'"
+              :class="{ active: theme === 'soft' }"
+              @click="setTheme('soft')"
+            >
+              浅色产品
+            </button>
+          </div>
           <span class="private-label"
             ><ShieldCheck :size="14" /> 私有管理空间</span
           ><span class="small-avatar">A</span>
