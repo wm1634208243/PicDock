@@ -315,16 +315,21 @@ my-admin-theme.zip
 
 #### 结构化样式枚举
 
-| 字段 | 可选值 | 说明 |
-| --- | --- | --- |
-| `mode` | `light` / `dark` | 明暗基底 |
-| `layout` | `sidebar` / `topbar` | 左侧边栏 / 顶部横栏导航 |
-| `density` | `compact` / `normal` / `spacious` | 紧凑 / 标准 / 宽松间距 |
-| `font` | `sans` / `serif` / `mono` | 无衬线 / 衬线体 / 等宽体 |
-| `surface_style` | `border` / `flat` / `shadow` / `glass` | 描边 / 扁平 / 阴影 / 毛玻璃 |
-| `gallery_layout` | `grid` / `editorial` / `hero` / `mosaic` / `rows` | 图库独立结构：标准网格 / 杂志无框 / 3列大图墙 / 无缝拼图墙 / 高密度行表 |
-| `nav_style` | `default` / `floating` / `slim` / `editorial` | 导航形态：常规 / 悬浮圆角或胶囊 / 188px 极窄侧栏 / 报刊细线顶栏 |
-| `control_shape` | `default` / `sharp` / `compact` / `rounded` / `pill` | 控件形态：跟随圆角 / 直角 / 紧凑 / 圆润 / 胶囊按钮与大圆角卡片 |
+| 字段 | DOM 属性 | 可选值 | 说明 |
+| --- | --- | --- | --- |
+| `mode` | `data-theme`（映射为 `soft`/`dark`） | `light` / `dark` | 明暗基底 |
+| `layout` | `data-layout` | `sidebar` / `topbar` | 左侧边栏 / 顶部横栏导航 |
+| `density` | `data-density` | `compact` / `normal` / `spacious` | 紧凑 / 标准 / 宽松间距 |
+| `font` | `data-font` | `sans` / `serif` / `mono` | 无衬线 / 衬线体 / 等宽体 |
+| `surface_style` | `data-surface` | `border` / `flat` / `shadow` / `glass` | 描边 / 扁平 / 阴影 / 毛玻璃 |
+| `gallery_layout` | `data-gallery-layout` | `grid` / `editorial` / `hero` / `mosaic` / `rows` | 图库独立结构：标准网格 / 杂志无框 / 3列大图墙 / 无缝拼图墙 / 高密度行表 |
+| `nav_style` | `data-nav-style` | `default` / `floating` / `slim` / `editorial` | 导航形态：常规 / 悬浮圆角或胶囊 / 188px 极窄侧栏 / 报刊细线顶栏 |
+| `control_shape` | `data-control-shape` | `default` / `sharp` / `compact` / `rounded` / `pill` | 控件形态：跟随圆角 / 直角 / 紧凑 / 圆润 / 胶囊按钮与大圆角卡片 |
+
+> **结构属性生效前提**：
+> - `nav_style` 的 `floating`、`slim`、`editorial` 仅在桌面端视口（`≥ 960px`）生效；其中 `slim` 仅在 `layout: "sidebar"` 下生效，`editorial` 仅在 `layout: "topbar"` 下生效（`floating` 两种布局均支持）。
+> - `gallery_layout` 的独立排版（`editorial`、`hero`、`mosaic`、`rows`）仅在默认缩略图尺寸（`220px`，即 `.image-grid` 不含 `data-custom-size="true"`）下启用；拖动缩放滑块时会切回等宽响应网格以便自由缩放。
+> - 窄屏（`≤ 860px`）下 `editorial`、`hero`、`mosaic` 会自动降级为双列网格，`rows` 会自动改为纵向元信息排列。
 
 #### 支持的 CSS 变量白名单（`variables`）
 

@@ -163,15 +163,16 @@ my-admin-theme.zip
 
 Download a complete sample via **Settings → Custom Themes → v2 Template**.
 
-- **Structured appearance enums**:
-  - `mode`: `light` | `dark`
-  - `layout`: `sidebar` | `topbar`
-  - `density`: `compact` | `normal` | `spacious`
-  - `font`: `sans` | `serif` | `mono`
-  - `surface_style`: `border` | `flat` | `shadow` | `glass`
-  - `gallery_layout`: `grid` | `editorial` | `hero` | `mosaic` | `rows` (independent gallery layouts: standard grid, borderless editorial, 3-col hero wall, seamless mosaic, high-density rows)
-  - `nav_style`: `default` | `floating` | `slim` | `editorial` (floating rounded sidebar / pill topbar, 188px slim sidebar, editorial hairline topbar)
-  - `control_shape`: `default` | `sharp` | `compact` | `rounded` | `pill`
+- **Structured appearance enums** (applied to `<html>` as `data-*` attributes):
+  - `mode`: `light` | `dark` (maps to `data-theme="soft|dark"`)
+  - `layout` (`data-layout`): `sidebar` | `topbar`
+  - `density` (`data-density`): `compact` | `normal` | `spacious`
+  - `font` (`data-font`): `sans` | `serif` | `mono`
+  - `surface_style` (`data-surface`): `border` | `flat` | `shadow` | `glass`
+  - `gallery_layout` (`data-gallery-layout`): `grid` | `editorial` | `hero` | `mosaic` | `rows` (independent gallery layouts: standard grid, borderless editorial, 3-col hero wall, seamless mosaic, high-density rows)
+  - `nav_style` (`data-nav-style`): `default` | `floating` | `slim` | `editorial` (floating rounded sidebar / pill topbar, 188px slim sidebar, editorial hairline topbar)
+  - `control_shape` (`data-control-shape`): `default` | `sharp` | `compact` | `rounded` | `pill`
+  - *Activation rules*: `nav_style` overrides apply on desktop (`≥ 960px`); `slim` only applies when `layout: "sidebar"`, `editorial` only when `layout: "topbar"`, while `floating` supports both. Curated `gallery_layout` structures apply at the default `220px` thumbnail size (`.image-grid:not([data-custom-size="true"])`); dragging the zoom slider switches back to a uniform grid. On narrow screens (`≤ 860px`), `editorial`/`hero`/`mosaic` fall back to 2 columns and `rows` stacks metadata vertically.
 - **`variables`**: Allowlisted design tokens (`--bg`, `--bg-subtle`, `--surface`, `--surface-hover`, `--ink`, `--ink-secondary`, `--muted`, `--border`, `--border-strong`, `--accent`, `--accent-hover`, `--accent-ink`, `--accent-soft`, `--danger*`, `--ok*`, `--warn*`, `--sidebar-*`, `--radius*`, `--font*`, `--shadow-*`).
 - **`config_schema` / `config_values`**: Optional declarative options (`color`, `select`, `boolean`, `range`, `text`) mapped to `css_var` (or `--cfg-<key>`) and `data-cfg-<key>` attributes.
 - **Limits & CSS safety**: **12 MB** zip max, **100** files, **5 MB** per file, **20 MB** total extracted, **64 KB** max CSS. Disallows `@import`, `expression(`, `javascript:`, `behavior:`, `-moz-binding`, `<`, `>` (use descendant selectors `.a .b` instead of `.a > .b` in custom `theme.css`). Allowed extensions: `.json`, `.css`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.woff2`.
