@@ -1433,22 +1433,27 @@ html[data-theme="magazine"] .image-card {
   overflow: visible;
 }
 html[data-theme="magazine"] .image-preview {
-  aspect-ratio: 0.82;
+  aspect-ratio: 4 / 3;
   background: #e7e1d6;
 }
 html[data-theme="magazine"] .image-info {
-  padding: 12px 0 0;
+  padding: 10px 0 0;
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
 }
 html[data-theme="magazine"] .image-info h3 {
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 html[data-theme="magazine"] .image-meta {
   margin-top: 0;
   min-height: 0;
+  white-space: nowrap;
 }
 html[data-theme="magazine"] .image-extension,
 html[data-theme="magazine"] .image-open {
@@ -2958,11 +2963,20 @@ html:not([data-theme="dense"])
 }
 html:not([data-theme="dense"])
   .image-grid[data-custom-size="true"]
-  .image-card:first-child
   .image-preview {
-  aspect-ratio: 1.25 !important;
+  aspect-ratio: 4 / 3 !important;
   min-height: 0 !important;
   height: auto !important;
+}
+html:not([data-theme="dense"])
+  .image-grid[data-compact="true"]
+  .image-meta > span {
+  display: none;
+}
+html:not([data-theme="dense"])
+  .image-grid[data-compact="true"]
+  .image-meta {
+  justify-content: flex-end;
 }
 html:not([data-theme="dense"])
   .image-grid[data-fit="contain"]

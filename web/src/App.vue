@@ -1219,6 +1219,7 @@ onUnmounted(() => {
                 v-if="images.length"
                 class="image-grid"
                 :data-custom-size="gridSizeCustom ? 'true' : null"
+                :data-compact="gridSizeCustom && gridSize <= 160 ? 'true' : null"
                 :data-fit="gridFit"
                 :style="{ '--grid-min': gridSize + 'px' }"
               >
