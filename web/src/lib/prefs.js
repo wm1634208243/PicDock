@@ -1,7 +1,10 @@
 import { reactive } from "vue";
 
+const THEME_KEY = "picdock-theme";
+const LEGACY_THEME_KEY = "picdock-admin-theme";
+
 const KEYS = {
-  theme: "picdock-theme",
+  theme: THEME_KEY,
   viewMode: "picdock-view-mode",
   gridSize: "picdock-grid-size",
   gridFit: "picdock-grid-fit",
@@ -11,17 +14,53 @@ const KEYS = {
   webpQuality: "picdock-webp-quality",
 };
 
+export const SKIN_IDS = ["magazine", "soft", "dark", "dense", "photo"];
+
 export const THEME_OPTIONS = [
-  { id: "system", label: "跟随系统" },
-  { id: "light", label: "浅色" },
-  { id: "dark", label: "深色" },
-  { id: "warm", label: "暖纸" },
+  {
+    id: "magazine",
+    label: "杂志风",
+    desc: "暖纸底色 · 衬线标题 · 锐利细线",
+    swatches: ["#f3efe6", "#f7f4ed", "#141414", "#c26f58"],
+  },
+  {
+    id: "soft",
+    label: "浅色产品",
+    desc: "柔紫雾面 · 柔和圆角 · 轻盈阴影",
+    swatches: ["#efeaf8", "#ffffff", "#7b6cf6", "#2a2740"],
+  },
+  {
+    id: "dark",
+    label: "深色工作台",
+    desc: "极黑画布 · 高对比反色 · 极简克制",
+    swatches: ["#0c0c0c", "#161616", "#f2f2f2", "#2a2a2a"],
+  },
+  {
+    id: "dense",
+    label: "紧凑后台",
+    desc: "深蓝侧栏 · 工程蓝 · 信息紧凑",
+    swatches: ["#f4f6f8", "#1b2430", "#1d4ed8", "#ffffff"],
+  },
+  {
+    id: "photo",
+    label: "照片优先",
+    desc: "暗房氛围光 · 半透浮层 · 沉浸看图",
+    swatches: ["#101010", "#3a2a22", "#1c1c1c", "#f5f5f5"],
+  },
+  {
+    id: "system",
+    label: "跟随系统",
+    desc: "自动在浅色产品与深色工作台间切换",
+    swatches: ["#efeaf8", "#7b6cf6", "#0c0c0c", "#f2f2f2"],
+  },
 ];
 
 export const THEME_COLORS = {
-  light: "#f5f6f8",
-  dark: "#0d0f12",
-  warm: "#f6f1e7",
+  magazine: "#f3efe6",
+  soft: "#efeaf8",
+  dark: "#0c0c0c",
+  dense: "#f4f6f8",
+  photo: "#101010",
 };
 
 function read(key, fallback) {
@@ -41,8 +80,16 @@ function write(key, value) {
   }
 }
 
+function readInitialTheme() {
+  const stored = read(THEME_KEY, null) ?? read(LEGACY_THEME_KEY, null);
+  if (stored && (SKIN_IDS.includes(stored) || stored === "system")) {
+    return stored;
+  }
+  return "magazine";
+}
+
 export function resolveTheme(mode) {
-  if (mode === "light" || mode === "dark" || mode === "warm") return mode;
+  if (SKIN_IDS.includes(mode)) return mode;
   try {
     if (
       window.matchMedia &&
@@ -51,9 +98,9 @@ export function resolveTheme(mode) {
       return "dark";
     }
   } catch {
-    /* fallback light */
+    /* fallback soft */
   }
-  return "light";
+  return "soft";
 }
 
 export function applyTheme(mode) {
@@ -61,23 +108,20 @@ export function applyTheme(mode) {
   document.documentElement.setAttribute("data-theme", resolved);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", THEME_COLORS[resolved] || THEME_COLORS.light);
+    meta.setAttribute("content", THEME_COLORS[resolved] || THEME_COLORS.magazine);
   }
   return resolved;
 }
 
 const storedSize = Number(read(KEYS.gridSize, "220"));
 const storedQuality = Number(read(KEYS.webpQuality, "82"));
-const storedTheme = read(KEYS.theme, "system");
 const storedView = read(KEYS.viewMode, "grid");
 const storedFit = read(KEYS.gridFit, "cover");
 const storedCopyMode = read(KEYS.autoCopyMode, "all");
 const storedCopyFormat = read(KEYS.autoCopyFormat, "url");
 
 export const prefs = reactive({
-  theme: ["system", "light", "dark", "warm"].includes(storedTheme)
-    ? storedTheme
-    : "system",
+  theme: readInitialTheme(),
   viewMode: ["grid", "table"].includes(storedView) ? storedView : "grid",
   gridSize:
     Number.isFinite(storedSize) && storedSize >= 140 && storedSize <= 380
@@ -102,7 +146,10 @@ export const prefs = reactive({
 export function setPref(key, value) {
   prefs[key] = value;
   write(KEYS[key], value);
-  if (key === "theme") applyTheme(value);
+  if (key === "theme") {
+    write(LEGACY_THEME_KEY, value);
+    applyTheme(value);
+  }
 }
 
 export function initTheme() {

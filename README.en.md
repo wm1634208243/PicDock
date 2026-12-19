@@ -12,7 +12,7 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 - **Recycle bin**: Deleting moves images to the recycle bin (public `/i/` and `/t/` return 404 immediately, private cached thumbnails for admins). Supports configurable auto-purge days (`0` to disable, or `1–365`), restore, batch physical purge, and empty trash.
 - **Multi-storage**: Local disk, MinIO, Amazon S3 / S3-compatible services, and Alibaba Cloud OSS. Edit endpoint/public URL/credentials (leave blank to keep saved keys), test connections before saving, copy Storage IDs, view active/trash byte stats, and **migrate images across storages**.
 - **Tokens & PicGo**: Upload tokens support optional default storage binding and expiration. Bundled PicGo plugin for desktop and Core.
-- **Clean theming & settings**: Decoupled color themes (`system`, `light`, `dark`, `warm`) and layout views. Dedicated Settings page with hotlink Referer allowlist, diagnostics (disk usage, last cleanup), and JSON metadata export.
+- **Five skins + system mode**: Preserves all five original skins (`magazine`, `soft`, `dark`, `dense`, `photo`) plus `system`, fully decoupled from layout structure so switching skins never breaks tables or controls. Quick switcher in the top bar and visual swatch cards in Settings.
 - **Security & deployment**: PostgreSQL metadata, AES-256-GCM encrypted storage credentials, SHA-256 hashed upload tokens, proxy-aware login rate limiting, Docker Compose deployment, and optional prebuilt GHCR images.
 
 This release targets single-administrator deployments. Supported formats are JPEG, PNG, GIF, and WebP. The default upload limit is 20 MB per image, configurable from 1 to 512 MB. Upload validation checks the image format and dimensions, with a 100-megapixel limit.

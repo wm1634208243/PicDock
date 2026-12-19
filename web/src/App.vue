@@ -9,9 +9,8 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
-  Moon,
+  Palette,
   Settings,
-  Sun,
   Trash2,
 } from "@lucide/vue";
 import BrandIcon from "./components/BrandIcon.vue";
@@ -28,7 +27,7 @@ import PasswordModal from "./components/PasswordModal.vue";
 import ConfirmModal from "./components/ConfirmModal.vue";
 import ToastStack from "./components/ToastStack.vue";
 import { api } from "./lib/api.js";
-import { applyTheme, initTheme, prefs, setPref } from "./lib/prefs.js";
+import { applyTheme, initTheme, prefs, setPref, THEME_OPTIONS } from "./lib/prefs.js";
 
 const booting = ref(true);
 const authenticated = ref(false);
@@ -262,11 +261,6 @@ function purgeFromModal(image) {
   );
 }
 
-function quickToggleTheme() {
-  const next = prefs.theme === "dark" ? "light" : "dark";
-  setPref("theme", next);
-}
-
 function onKeydown(event) {
   if (event.key === "Escape") {
     if (confirmation.value && !confirming.value) {
@@ -443,16 +437,18 @@ onUnmounted(() => {
           <span class="topbar-title">{{ sectionTitles[section] }}</span>
         </div>
         <div class="topbar-right">
-          <button
-            type="button"
-            class="btn-icon"
-            :aria-label="prefs.theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
-            title="切换浅色 / 深色（更多主题见系统设置）"
-            @click="quickToggleTheme"
-          >
-            <Sun v-if="prefs.theme === 'dark'" :size="17" />
-            <Moon v-else :size="17" />
-          </button>
+          <label class="skin-select-wrap" title="切换界面皮肤">
+            <Palette :size="14" />
+            <select
+              :value="prefs.theme"
+              aria-label="切换皮肤"
+              @change="setPref('theme', $event.target.value)"
+            >
+              <option v-for="opt in THEME_OPTIONS" :key="opt.id" :value="opt.id">
+                {{ opt.label }}
+              </option>
+            </select>
+          </label>
           <button
             type="button"
             class="btn-icon"

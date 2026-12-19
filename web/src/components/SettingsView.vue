@@ -77,22 +77,27 @@ async function saveServerSettings() {
   <div class="settings-grid">
     <section class="card settings-card">
       <h2>界面与上传偏好（保存在当前浏览器）</h2>
-      <div class="setting-row">
+      <div class="field">
         <div class="setting-info">
-          <strong>界面主题</strong>
-          <span>仅调整配色与质感，不会改变页面布局。</span>
+          <strong>界面皮肤</strong>
+          <span>完整保留 5 套原创皮肤（杂志风、浅色产品、深色工作台、紧凑后台、照片优先）及跟随系统；只改变视觉风格，不影响页面布局。</span>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="界面主题">
+        <div class="skin-grid" role="radiogroup" aria-label="界面皮肤" style="margin-top: 8px">
           <button
             v-for="opt in THEME_OPTIONS"
             :key="opt.id"
             type="button"
             role="radio"
+            class="skin-card"
             :aria-checked="prefs.theme === opt.id"
             :class="{ active: prefs.theme === opt.id }"
             @click="setPref('theme', opt.id)"
           >
-            {{ opt.label }}
+            <div class="skin-swatches" aria-hidden="true">
+              <span v-for="(color, idx) in opt.swatches" :key="idx" :style="{ background: color }"></span>
+            </div>
+            <strong>{{ opt.label }}</strong>
+            <small>{{ opt.desc }}</small>
           </button>
         </div>
       </div>

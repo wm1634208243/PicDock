@@ -1,6 +1,7 @@
 /* Theme segmented switcher */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   padding: 2px;
   gap: 2px;
@@ -995,6 +996,113 @@
   width: 24px;
   height: 24px;
   color: inherit;
+}
+
+.skin-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+}
+
+.skin-select-wrap select {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.skin-select-wrap select:focus {
+  outline: none;
+}
+
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.skin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.skin-card:hover {
+  border-color: var(--border-strong);
+}
+
+.skin-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.skin-swatches {
+  display: flex;
+  gap: 4px;
+  height: 22px;
+}
+
+.skin-swatches span {
+  flex: 1;
+  border-radius: 4px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.skin-card strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.skin-card small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+/* Pure visual polish per skin (zero layout changes) */
+html[data-theme="photo"] body {
+  background:
+    radial-gradient(circle at 14% 12%, rgba(92, 62, 46, 0.34), transparent 42%),
+    radial-gradient(circle at 88% 84%, rgba(56, 48, 42, 0.22), transparent 46%),
+    #101010;
+  background-attachment: fixed;
+}
+
+html[data-theme="magazine"] .card,
+html[data-theme="magazine"] .image-card,
+html[data-theme="magazine"] .upload-panel {
+  border-color: #1a1a1a;
+}
+
+html[data-theme="magazine"] .page-header h1 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+html[data-theme="dense"] .page {
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+html[data-theme="dense"] .stat-card {
+  padding: 10px 14px;
 }
 
 @media (hover: none) {

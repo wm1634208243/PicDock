@@ -142,19 +142,29 @@ describe("PicDock admin UI", () => {
     vi.unstubAllGlobals();
   });
 
-  test("shows login screen when unauthenticated and supports theme switching", async () => {
+  test("shows login screen when unauthenticated and supports all five skins plus system mode", async () => {
     mockApi({
       session: () => failure(401, "unauthorized", "请先登录"),
     });
     const wrapper = await mountApp();
     expect(wrapper.text()).toContain("登录 PicDock");
-    const radios = wrapper.findAll("[aria-label='界面主题'] button[role='radio']");
-    expect(radios.map((r) => r.text())).toEqual(["跟随系统", "浅色", "深色", "暖纸"]);
-    await radios[2].trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(window.localStorage.getItem("picdock-theme")).toBe("dark");
+    const radios = wrapper.findAll("[aria-label='界面皮肤'] button[role='radio']");
+    expect(radios.map((r) => r.text())).toEqual([
+      "杂志风",
+      "浅色产品",
+      "深色工作台",
+      "紧凑后台",
+      "照片优先",
+      "跟随系统",
+    ]);
+    await radios[1].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("soft");
+    expect(window.localStorage.getItem("picdock-theme")).toBe("soft");
+    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("soft");
     await radios[3].trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("warm");
+    expect(document.documentElement.dataset.theme).toBe("dense");
+    await radios[4].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("photo");
     wrapper.unmount();
   });
 

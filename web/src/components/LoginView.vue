@@ -25,12 +25,12 @@ async function submit() {
 
 <template>
   <main class="login-page">
-    <div class="login-top">
+    <div class="login-top" style="flex-wrap: wrap">
       <div class="brand">
         <BrandIcon :size="26" />
         <span>PicDock</span>
       </div>
-      <div class="segmented" role="radiogroup" aria-label="界面主题">
+      <div class="segmented" role="radiogroup" aria-label="界面皮肤">
         <button
           v-for="opt in THEME_OPTIONS"
           :key="opt.id"

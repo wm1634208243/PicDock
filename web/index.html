@@ -1,30 +1,37 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="magazine">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f5f6f8" />
+    <meta name="theme-color" content="#f3efe6" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>PicDock · 图片管理</title>
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem("picdock-theme") || "system";
+          var mode =
+            localStorage.getItem("picdock-theme") ||
+            localStorage.getItem("picdock-admin-theme") ||
+            "magazine";
           var resolved = mode;
           if (mode === "system") {
             resolved =
               window.matchMedia &&
               window.matchMedia("(prefers-color-scheme: dark)").matches
                 ? "dark"
-                : "light";
+                : "soft";
           }
-          if (resolved !== "light" && resolved !== "dark" && resolved !== "warm") {
-            resolved = "light";
-          }
+          var allowed = {
+            magazine: "#f3efe6",
+            soft: "#efeaf8",
+            dark: "#0c0c0c",
+            dense: "#f4f6f8",
+            photo: "#101010",
+          };
+          if (!allowed[resolved]) resolved = "magazine";
           document.documentElement.setAttribute("data-theme", resolved);
-          var colors = { light: "#f5f6f8", dark: "#0d0f12", warm: "#f6f1e7" };
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", colors[resolved]);
+          if (meta) meta.setAttribute("content", allowed[resolved]);
         } catch (e) {}
       })();
     </script>

@@ -61,6 +61,11 @@ p {
   margin: 0;
 }
 
+h1,
+h2 {
+  font-family: var(--font-display);
+}
+
 code,
 pre {
   font-family: var(--mono);
@@ -352,6 +357,10 @@ pre {
   overflow-y: auto;
 }
 
+.sidebar .brand {
+  color: var(--sidebar-ink);
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -371,8 +380,8 @@ pre {
   margin-left: auto;
   font-size: 11px;
   font-weight: 500;
-  color: var(--muted);
-  background: var(--bg-subtle);
+  color: var(--sidebar-muted);
+  background: var(--sidebar-hover);
   padding: 1px 6px;
   border-radius: 999px;
 }
@@ -387,7 +396,7 @@ pre {
 .nav-group-label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--sidebar-muted);
   padding: 4px 10px 6px;
   letter-spacing: 0.03em;
 }
@@ -401,14 +410,14 @@ pre {
   border-radius: var(--radius-sm);
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--ink-secondary);
+  color: var(--sidebar-ink);
   text-align: left;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .nav-item:hover {
-  background: var(--bg-subtle);
-  color: var(--ink);
+  background: var(--sidebar-hover);
+  color: var(--sidebar-ink);
 }
 
 .nav-item.active {
@@ -422,20 +431,20 @@ pre {
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--bg-subtle);
-  color: var(--muted);
+  background: var(--sidebar-hover);
+  color: var(--sidebar-muted);
   font-weight: 600;
 }
 
 .nav-item.active .nav-badge {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--sidebar-active-ink) 16%, transparent);
   color: var(--sidebar-active-ink);
 }
 
 .sidebar-footer {
   margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--sidebar-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -447,9 +456,9 @@ pre {
   gap: 8px;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
+  background: var(--sidebar-hover);
   font-size: 12px;
-  color: var(--ink-secondary);
+  color: var(--sidebar-ink);
 }
 
 .status-dot {
@@ -466,6 +475,17 @@ pre {
   gap: 10px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
+  color: var(--sidebar-ink);
+}
+
+.sidebar .user-meta small,
+.sidebar .btn-icon {
+  color: var(--sidebar-muted);
+}
+
+.sidebar .btn-icon:hover:not(:disabled) {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-ink);
 }
 
 .avatar {
