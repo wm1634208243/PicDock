@@ -59,6 +59,22 @@
               }
             }
           }
+          var r = document.documentElement;
+          var gl = localStorage.getItem("picdock-gallery-layout");
+          if (gl) {
+            r.setAttribute("data-gallery-layout", gl);
+            r.setAttribute("data-gallery-override", "true");
+          }
+          var ns = localStorage.getItem("picdock-nav-style");
+          if (ns) {
+            r.setAttribute("data-nav-style", ns);
+            r.setAttribute("data-nav-override", "true");
+          }
+          var cs = localStorage.getItem("picdock-control-shape");
+          if (cs) {
+            r.setAttribute("data-control-shape", cs);
+            r.setAttribute("data-shape-override", "true");
+          }
         } catch (e) {}
       })();
     </script>

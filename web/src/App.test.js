@@ -467,6 +467,59 @@ describe("PicDock admin UI", () => {
     wrapper.unmount();
   });
 
+  test("applies quick structural overrides from SkinPopover to both built-in and custom skins", async () => {
+    const installed = [
+      {
+        id: "aurora-quick",
+        name: "极光快切",
+        mode: "light",
+        layout: "topbar",
+        gallery_layout: "mosaic",
+        nav_style: "floating",
+        control_shape: "pill",
+        variables: { "--bg": "#f1f5f9", "--accent": "#6366f1" },
+      },
+    ];
+    mockApi(signedInHandlers({ "skins/list": () => success(installed) }));
+    const wrapper = await mountApp();
+
+    await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
+    const popover = wrapper.get("[aria-label='皮肤与外观']");
+
+    // Apply overrides on built-in skin (magazine / dense)
+    await popover.get("select[aria-label='快捷图库结构']").setValue("mosaic");
+    await popover.get("select[aria-label='快捷导航形态']").setValue("slim");
+    await popover.get("select[aria-label='快捷控件形态']").setValue("pill");
+    expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
+    expect(document.documentElement.getAttribute("data-gallery-override")).toBe("true");
+    expect(document.documentElement.getAttribute("data-nav-style")).toBe("slim");
+    expect(document.documentElement.getAttribute("data-nav-override")).toBe("true");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
+    expect(document.documentElement.getAttribute("data-control-shape")).toBe("pill");
+    expect(document.documentElement.getAttribute("data-shape-override")).toBe("true");
+    expect(window.localStorage.getItem("picdock-gallery-layout")).toBe("mosaic");
+
+    // Editorial auto-switches to topbar
+    await popover.get("select[aria-label='快捷导航形态']").setValue("editorial");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+
+    // Switch to custom skin and override its structure, then restore default
+    await popover.findAll("button").find((b) => b.text().includes("极光快切")).trigger("click");
+    expect(document.documentElement.getAttribute("data-skin-custom")).toBe("aurora-quick");
+    expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
+    await popover.get("select[aria-label='快捷图库结构']").setValue("rows");
+    expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("rows");
+    expect(document.documentElement.getAttribute("data-gallery-override")).toBe("true");
+
+    await popover.findAll("button").find((b) => b.text().includes("恢复皮肤默认结构")).trigger("click");
+    expect(document.documentElement.getAttribute("data-gallery-override")).toBeNull();
+    expect(document.documentElement.getAttribute("data-nav-override")).toBeNull();
+    expect(document.documentElement.getAttribute("data-shape-override")).toBeNull();
+    expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
+    expect(window.localStorage.getItem("picdock-gallery-layout")).toBeNull();
+    wrapper.unmount();
+  });
+
   test("manages pluggable SPA themes and toggles album public visibility", async () => {
     let albumPublic = false;
     const visibilityCalls = [];

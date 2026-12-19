@@ -8,6 +8,9 @@ const STYLE_ELEMENT_ID = "picdock-custom-skin-style";
 const KEYS = {
   theme: THEME_KEY,
   layout: "picdock-layout",
+  galleryLayout: "picdock-gallery-layout",
+  navStyle: "picdock-nav-style",
+  controlShape: "picdock-control-shape",
   viewMode: "picdock-view-mode",
   gridSize: "picdock-grid-size",
   gridFit: "picdock-grid-fit",
@@ -354,6 +357,39 @@ function clearCustomConfigAttrs() {
   }
 }
 
+function clearStructureOverrideAttrs() {
+  const root = document.documentElement;
+  root.removeAttribute("data-gallery-override");
+  root.removeAttribute("data-nav-override");
+  root.removeAttribute("data-shape-override");
+}
+
+function applyStructureOverrides() {
+  const root = document.documentElement;
+  const isBuiltin = SKIN_IDS.includes(prefs.theme) || prefs.theme === "system";
+  if (prefs.galleryLayout) {
+    root.setAttribute("data-gallery-layout", prefs.galleryLayout);
+    root.setAttribute("data-gallery-override", "true");
+  } else {
+    root.removeAttribute("data-gallery-override");
+    if (isBuiltin) root.removeAttribute("data-gallery-layout");
+  }
+  if (prefs.navStyle) {
+    root.setAttribute("data-nav-style", prefs.navStyle);
+    root.setAttribute("data-nav-override", "true");
+  } else {
+    root.removeAttribute("data-nav-override");
+    if (isBuiltin) root.removeAttribute("data-nav-style");
+  }
+  if (prefs.controlShape) {
+    root.setAttribute("data-control-shape", prefs.controlShape);
+    root.setAttribute("data-shape-override", "true");
+  } else {
+    root.removeAttribute("data-shape-override");
+    if (isBuiltin) root.removeAttribute("data-control-shape");
+  }
+}
+
 function clearCustomSkinDOM() {
   const root = document.documentElement;
   root.removeAttribute("data-skin-custom");
@@ -364,6 +400,7 @@ function clearCustomSkinDOM() {
   root.removeAttribute("data-gallery-layout");
   root.removeAttribute("data-nav-style");
   root.removeAttribute("data-control-shape");
+  clearStructureOverrideAttrs();
   clearCustomConfigAttrs();
   root.setAttribute("data-layout", prefs.layout === "topbar" ? "topbar" : "sidebar");
   const el = document.getElementById(STYLE_ELEMENT_ID);
@@ -443,6 +480,9 @@ export function renderCustomSkin(skin) {
   root.setAttribute("data-gallery-layout", galleryLayout);
   root.setAttribute("data-nav-style", navStyle);
   root.setAttribute("data-control-shape", controlShape);
+  if (skin.id === "preview") {
+    clearStructureOverrideAttrs();
+  }
 
   const lines = [];
   const vars = skin.variables || {};
@@ -511,6 +551,7 @@ export function applyTheme(mode) {
     removeKey(CUSTOM_CACHE_KEY);
     const resolved = resolveTheme(mode);
     document.documentElement.setAttribute("data-theme", resolved);
+    applyStructureOverrides();
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute("content", THEME_COLORS[resolved] || THEME_COLORS.magazine);
@@ -520,11 +561,13 @@ export function applyTheme(mode) {
   const skin = findCustomSkin(mode);
   if (skin) {
     renderCustomSkin(skin);
+    applyStructureOverrides();
     write(CUSTOM_CACHE_KEY, JSON.stringify(skin));
     return skin.id;
   }
   clearCustomSkinDOM();
   document.documentElement.setAttribute("data-theme", "magazine");
+  applyStructureOverrides();
   return "magazine";
 }
 
@@ -644,14 +687,24 @@ export function downloadSkinTemplate() {
 const storedSize = Number(read(KEYS.gridSize, "220"));
 const storedQuality = Number(read(KEYS.webpQuality, "82"));
 const storedLayout = read(KEYS.layout, "sidebar");
+const storedGalleryLayout = read(KEYS.galleryLayout, "");
+const storedNavStyle = read(KEYS.navStyle, "");
+const storedControlShape = read(KEYS.controlShape, "");
 const storedView = read(KEYS.viewMode, "grid");
 const storedFit = read(KEYS.gridFit, "cover");
 const storedCopyMode = read(KEYS.autoCopyMode, "all");
 const storedCopyFormat = read(KEYS.autoCopyFormat, "url");
 
+const VALID_GALLERY_LAYOUTS = ["grid", "editorial", "hero", "mosaic", "rows"];
+const VALID_NAV_STYLES = ["default", "floating", "slim", "editorial"];
+const VALID_CONTROL_SHAPES = ["default", "sharp", "compact", "rounded", "pill"];
+
 export const prefs = reactive({
   theme: readInitialTheme(),
   layout: ["sidebar", "topbar"].includes(storedLayout) ? storedLayout : "sidebar",
+  galleryLayout: VALID_GALLERY_LAYOUTS.includes(storedGalleryLayout) ? storedGalleryLayout : "",
+  navStyle: VALID_NAV_STYLES.includes(storedNavStyle) ? storedNavStyle : "",
+  controlShape: VALID_CONTROL_SHAPES.includes(storedControlShape) ? storedControlShape : "",
   viewMode: ["grid", "table"].includes(storedView) ? storedView : "grid",
   gridSize:
     Number.isFinite(storedSize) && storedSize >= 140 && storedSize <= 380
@@ -675,16 +728,39 @@ export const prefs = reactive({
 
 export function setPref(key, value) {
   prefs[key] = value;
+  if (key === "galleryLayout" || key === "navStyle" || key === "controlShape") {
+    if (value) {
+      write(KEYS[key], value);
+    } else {
+      removeKey(KEYS[key]);
+    }
+    if (key === "navStyle" && value === "slim") {
+      prefs.layout = "sidebar";
+      write(KEYS.layout, "sidebar");
+      document.documentElement.setAttribute("data-layout", "sidebar");
+    } else if (key === "navStyle" && value === "editorial") {
+      prefs.layout = "topbar";
+      write(KEYS.layout, "topbar");
+      document.documentElement.setAttribute("data-layout", "topbar");
+    }
+    // When reverting a custom skin's quick override back to "", restore that skin's own field.
+    const isCustom = !SKIN_IDS.includes(prefs.theme) && prefs.theme !== "system";
+    if (!value && isCustom) {
+      const active = findCustomSkin(prefs.theme);
+      if (active) {
+        renderCustomSkin(active);
+      }
+    }
+    applyStructureOverrides();
+    return;
+  }
   write(KEYS[key], value);
   if (key === "theme") {
     write(LEGACY_THEME_KEY, value);
     applyTheme(value);
   }
   if (key === "layout") {
-    const isBuiltin = SKIN_IDS.includes(prefs.theme) || prefs.theme === "system";
-    if (isBuiltin) {
-      document.documentElement.setAttribute("data-layout", value === "topbar" ? "topbar" : "sidebar");
-    }
+    document.documentElement.setAttribute("data-layout", value === "topbar" ? "topbar" : "sidebar");
   }
 }
 

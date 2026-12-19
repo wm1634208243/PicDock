@@ -10,7 +10,10 @@ import {
   X,
 } from "@lucide/vue";
 import {
+  CONTROL_SHAPE_OPTIONS,
   customSkins,
+  GALLERY_LAYOUT_OPTIONS,
+  NAV_STYLE_OPTIONS,
   prefs,
   setPref,
   skinSwatches,
@@ -30,6 +33,16 @@ const activeLabel = computed(() => {
   const custom = customSkins.value.find((s) => s.id === prefs.theme);
   return custom?.name || "皮肤";
 });
+
+const hasStructureOverride = computed(() =>
+  Boolean(prefs.galleryLayout || prefs.navStyle || prefs.controlShape),
+);
+
+function resetStructure() {
+  setPref("galleryLayout", "");
+  setPref("navStyle", "");
+  setPref("controlShape", "");
+}
 
 function toggle() {
   emit("update:open", !props.open);
@@ -99,7 +112,7 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div class="skin-popover-section" style="max-height: 380px; overflow-y: auto">
+      <div class="skin-popover-section" style="max-height: 360px; overflow-y: auto">
         <span class="skin-popover-label">内置皮肤</span>
         <div class="skin-popover-grid" role="radiogroup" aria-label="快捷皮肤选择">
           <button
@@ -174,6 +187,65 @@ onUnmounted(() => {
               顶栏
             </button>
           </div>
+        </div>
+
+        <div class="skin-popover-row">
+          <span class="skin-popover-label">图库结构</span>
+          <select
+            class="select"
+            aria-label="快捷图库结构"
+            style="min-width: 122px; height: 28px; padding: 0 24px 0 8px; font-size: 12px"
+            :value="prefs.galleryLayout"
+            @change="setPref('galleryLayout', $event.target.value)"
+          >
+            <option value="">跟随皮肤</option>
+            <option v-for="opt in GALLERY_LAYOUT_OPTIONS" :key="opt.id" :value="opt.id">
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
+
+        <div class="skin-popover-row">
+          <span class="skin-popover-label">导航形态</span>
+          <select
+            class="select"
+            aria-label="快捷导航形态"
+            style="min-width: 122px; height: 28px; padding: 0 24px 0 8px; font-size: 12px"
+            :value="prefs.navStyle"
+            @change="setPref('navStyle', $event.target.value)"
+          >
+            <option value="">跟随皮肤</option>
+            <option v-for="opt in NAV_STYLE_OPTIONS" :key="opt.id" :value="opt.id">
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
+
+        <div class="skin-popover-row">
+          <span class="skin-popover-label">控件形态</span>
+          <select
+            class="select"
+            aria-label="快捷控件形态"
+            style="min-width: 122px; height: 28px; padding: 0 24px 0 8px; font-size: 12px"
+            :value="prefs.controlShape"
+            @change="setPref('controlShape', $event.target.value)"
+          >
+            <option value="">跟随皮肤</option>
+            <option v-for="opt in CONTROL_SHAPE_OPTIONS" :key="opt.id" :value="opt.id">
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
+
+        <div v-if="hasStructureOverride" style="display: flex; justify-content: flex-end">
+          <button
+            type="button"
+            class="btn-link"
+            style="font-size: 11.5px; padding: 0"
+            @click="resetStructure"
+          >
+            恢复皮肤默认结构
+          </button>
         </div>
 
         <div class="skin-popover-row">
