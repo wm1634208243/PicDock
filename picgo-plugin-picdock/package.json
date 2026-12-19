@@ -1,7 +1,7 @@
 {
   "name": "picgo-plugin-picdock",
   "version": "0.1.0",
-  "description": "Upload images to a self-hosted picDock server",
+  "description": "Upload images to a self-hosted PicDock server",
   "main": "index.js",
   "keywords": [
     "picgo",

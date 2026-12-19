@@ -420,11 +420,11 @@ onUnmounted(() => {
 
 <template>
   <div v-if="booting" class="boot">
-    <LoaderCircle class="spin" :size="26" /><span>picDock</span>
+    <LoaderCircle class="spin" :size="26" /><span>PicDock</span>
   </div>
   <main v-else-if="!authenticated" class="login-page">
     <div class="login-brand">
-      <Anchor :size="28" /><span>picDock<span class="brand-dot">.</span></span>
+      <Anchor :size="28" /><span>PicDock<span class="brand-dot">.</span></span>
     </div>
     <section class="login-card">
       <span class="eyebrow">YOUR IMAGES, YOUR SPACE</span>
@@ -449,12 +449,12 @@ onUnmounted(() => {
         /></label>
         <button class="primary full" :disabled="busy">
           <LoaderCircle v-if="busy" :size="17" class="spin" />{{
-            busy ? "正在登录" : "登录 picDock"
+            busy ? "正在登录" : "登录 PicDock"
           }}<ArrowUpRight v-if="!busy" :size="18" />
         </button>
       </form>
     </section>
-    <footer>picDock · 自托管图片空间</footer>
+    <footer>PicDock · 自托管图片空间</footer>
   </main>
   <div v-else class="app-shell">
     <button
@@ -466,7 +466,7 @@ onUnmounted(() => {
     <aside class="sidebar" :class="{ open: mobileNav }">
       <a href="#" class="brand" @click.prevent="changeSection('images')"
         ><Anchor :size="27" /><span
-          >picDock<span class="brand-dot">.</span></span
+          >PicDock<span class="brand-dot">.</span></span
         ></a
       >
       <div class="workspace">
@@ -924,7 +924,7 @@ onUnmounted(() => {
             <p>
               在项目仓库下载 <code>picgo-plugin-picdock</code> 文件夹，通过
               PicGo 的「插件设置 → 导入本地插件」导入。然后在图床设置中选择
-              picDock。
+              PicDock。
             </p>
             <div class="config-line">
               <span>Server URL</span><code>{{ info.public_url }}</code
@@ -947,7 +947,7 @@ onUnmounted(() => {
             </div>
             <a
               class="text-button inline-link"
-              href="https://github.com/wm1634208243/picDock"
+              href="https://github.com/wm1634208243/PicDock"
               target="_blank"
               rel="noopener noreferrer"
               >查看项目与完整文档 <ExternalLink :size="14"
@@ -978,9 +978,9 @@ onUnmounted(() => {
           </section>
         </template>
         <footer class="content-footer">
-          <span>picDock</span><span>你的图片，你的存储。</span
+          <span>PicDock</span><span>你的图片，你的存储。</span
           ><a
-            href="https://github.com/wm1634208243/picDock"
+            href="https://github.com/wm1634208243/PicDock"
             target="_blank"
             rel="noopener noreferrer"
             >GitHub <ArrowUpRight :size="12"
@@ -1127,7 +1127,7 @@ onUnmounted(() => {
             />使用 Path-style 访问</label
           >
           <p class="form-help">
-            Bucket 需要提前创建。公开域名应指向 Bucket 根路径，留空时由 picDock
+            Bucket 需要提前创建。公开域名应指向 Bucket 根路径，留空时由 PicDock
             读取私有存储并返回图片。
           </p></template
         >

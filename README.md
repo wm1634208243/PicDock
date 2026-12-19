@@ -1,4 +1,4 @@
-# picDock
+# PicDock
 
 [English](README.en.md) · 简体中文
 
@@ -21,8 +21,8 @@
 准备 Docker Engine 和 Docker Compose v2，在部署机器运行下面的命令。
 
 ```bash
-git clone https://github.com/wm1634208243/picDock.git
-cd picDock
+git clone https://github.com/wm1634208243/PicDock.git
+cd PicDock
 cp .env.example .env
 ```
 
@@ -53,7 +53,7 @@ docker compose logs -f app
 所有持久化挂载源都以 `./data/` 开头。单个 `compose.yaml` 部署时，相对路径以该文件所在目录为基准。
 
 ```text
-picDock/
+PicDock/
 ├── compose.yaml
 ├── .env
 └── data/
@@ -80,7 +80,7 @@ Compose 包含一次性的 `permissions` 服务，为本地上传目录设置容
 
 Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部的目录，例如 `images/blog`。
 
-「公开访问域名」为可选项，应指向 Bucket 根路径，例如 `https://cdn.example.com`。配置后，图片直链会重定向到该域名，目标文件需要允许公开读取。留空时，picDock 通过服务端凭证读取对象，适合私有 Bucket。
+「公开访问域名」为可选项，应指向 Bucket 根路径，例如 `https://cdn.example.com`。配置后，图片直链会重定向到该域名，目标文件需要允许公开读取。留空时，PicDock 通过服务端凭证读取对象，适合私有 Bucket。
 
 每张图片的直链格式为 `PUBLIC_URL/i/<uuid>.<extension>`。网页和 PicGo 使用同一格式。切换默认存储后，已有图片继续从各自所属的存储读取。
 
@@ -106,7 +106,7 @@ docker compose exec minio sh -c 'mc alias set local http://localhost:9000 "$MINI
 ssh -L 9001:127.0.0.1:9001 user@your-server
 ```
 
-然后在 picDock 添加 MinIO 存储。
+然后在 PicDock 添加 MinIO 存储。
 
 | 字段         | 值                              |
 | ------------ | ------------------------------- |
@@ -117,7 +117,7 @@ ssh -L 9001:127.0.0.1:9001 user@your-server
 | Secret Key   | `.env` 的 `MINIO_ROOT_PASSWORD` |
 | 公开访问域名 | 留空                            |
 
-MinIO 的 9000 和 9001 端口默认仅绑定主机回环地址，应用容器通过 Compose 网络连接 MinIO。正式部署可在 MinIO 创建仅具有该 Bucket 所需读写删除权限的独立凭证，再将其填入 picDock。
+MinIO 的 9000 和 9001 端口默认仅绑定主机回环地址，应用容器通过 Compose 网络连接 MinIO。正式部署可在 MinIO 创建仅具有该 Bucket 所需读写删除权限的独立凭证，再将其填入 PicDock。
 
 可选 MinIO 服务及 `mc` 使用 AGPL-3.0 协议，镜像内附许可证，构建版本与源码地址见 `deploy/minio.Dockerfile`。
 
@@ -129,13 +129,13 @@ MinIO 的 9000 和 9001 端口默认仅绑定主机回环地址，应用容器�
 
 1. 下载或克隆本仓库。
 2. 在 PicGo「插件设置」中选择「导入本地插件」，选择仓库的 `picgo-plugin-picdock` 文件夹。
-3. 在图床设置中选择 `picDock`，填写下面的参数。
+3. 在图床设置中选择 `PicDock`，填写下面的参数。
 4. 保存并设为默认图床，选择图片上传。
 
 | 字段       | 填写内容                                           |
 | ---------- | -------------------------------------------------- |
 | Server URL | 如 `https://img.example.com`，填写站点根地址       |
-| Token      | picDock「上传凭证」页面创建的凭证                  |
+| Token      | PicDock「上传凭证」页面创建的凭证                  |
 | Storage ID | 可选，留空使用默认存储，可通过存储列表 API 查看 ID |
 
 ### PicGo Core

@@ -1,4 +1,4 @@
-module github.com/wm1634208243/picDock
+module github.com/wm1634208243/PicDock
 
 go 1.26.5
 

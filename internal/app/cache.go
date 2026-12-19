@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/wm1634208243/picDock/internal/storage"
+	"github.com/wm1634208243/PicDock/internal/storage"
 )
 
 const (

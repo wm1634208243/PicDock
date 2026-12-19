@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/wm1634208243/picDock/internal/app"
+	"github.com/wm1634208243/PicDock/internal/app"
 )
 
 func main() {
@@ -49,7 +49,7 @@ func main() {
 		defer cancel()
 		_ = httpServer.Shutdown(shutdown)
 	}()
-	slog.Info("picDock listening", "address", cfg.Addr, "public_url", cfg.PublicURL)
+	slog.Info("PicDock listening", "address", cfg.Addr, "public_url", cfg.PublicURL)
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("HTTP server failed", "error", err)
 		os.Exit(1)

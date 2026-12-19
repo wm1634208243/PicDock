@@ -1,4 +1,4 @@
-# picDock
+# PicDock
 
 English · [简体中文](README.md)
 
@@ -21,8 +21,8 @@ This release targets single-administrator deployments. Supported formats are JPE
 Install Docker Engine and Docker Compose v2 on your deployment machine, then run the following commands.
 
 ```bash
-git clone https://github.com/wm1634208243/picDock.git
-cd picDock
+git clone https://github.com/wm1634208243/PicDock.git
+cd PicDock
 cp .env.example .env
 ```
 
@@ -53,7 +53,7 @@ Open the address configured in `PUBLIC_URL` and sign in with the administrator c
 Every persistent bind mount starts with `./data/`. With a single `compose.yaml`, relative paths resolve against the directory containing that file.
 
 ```text
-picDock/
+PicDock/
 ├── compose.yaml
 ├── .env
 └── data/
@@ -80,7 +80,7 @@ Sign in, open the storage page, and add a storage instance. Create the bucket fi
 
 An endpoint contains the scheme and host, with an optional port. The path prefix is a directory inside the bucket, for example `images/blog`.
 
-The optional public URL points to the bucket root, for example `https://cdn.example.com`. When configured, image URLs redirect to that domain and objects need public-read access. Leave it empty to have picDock read objects using server-side credentials, including from private buckets.
+The optional public URL points to the bucket root, for example `https://cdn.example.com`. When configured, image URLs redirect to that domain and objects need public-read access. Leave it empty to have PicDock read objects using server-side credentials, including from private buckets.
 
 Image URLs use the format `PUBLIC_URL/i/<uuid>.<extension>`. Browser uploads and PicGo share this format. Each image retains its own storage instance, so existing images keep working after a default-storage change.
 
@@ -106,7 +106,7 @@ Open `http://localhost:9001` on the host and sign in to the object browser with 
 ssh -L 9001:127.0.0.1:9001 user@your-server
 ```
 
-Add a MinIO instance in picDock using the following settings.
+Add a MinIO instance in PicDock using the following settings.
 
 | Field      | Value                             |
 | ---------- | --------------------------------- |
@@ -117,7 +117,7 @@ Add a MinIO instance in picDock using the following settings.
 | Secret Key | `MINIO_ROOT_PASSWORD` from `.env` |
 | Public URL | Leave empty                       |
 
-Ports 9000 and 9001 bind to the host loopback address by default. The application connects to MinIO over the Compose network. Production deployments can create dedicated MinIO credentials scoped to the required bucket read, write, and delete permissions and configure those in picDock.
+Ports 9000 and 9001 bind to the host loopback address by default. The application connects to MinIO over the Compose network. Production deployments can create dedicated MinIO credentials scoped to the required bucket read, write, and delete permissions and configure those in PicDock.
 
 The optional MinIO service and `mc` use the AGPL-3.0 license. Their licenses are included in the image. See `deploy/minio.Dockerfile` for the pinned versions and source URLs.
 
@@ -129,13 +129,13 @@ The repository includes `picgo-plugin-picdock/`, which can be imported locally.
 
 1. Download or clone this repository.
 2. Open PicGo's plugin settings, choose the local-plugin import option, and select the `picgo-plugin-picdock` directory.
-3. Select `picDock` in the uploader settings and configure the fields below.
+3. Select `PicDock` in the uploader settings and configure the fields below.
 4. Save, make it the default uploader, and upload an image.
 
 | Field      | Value                                                                                        |
 | ---------- | -------------------------------------------------------------------------------------------- |
 | Server URL | Site origin, for example `https://img.example.com`                                           |
-| Token      | Create a token on picDock's upload-token page                                                |
+| Token      | Create a token on PicDock's upload-token page                                                |
 | Storage ID | Optional, defaults to the current default storage. Retrieve IDs through the storage-list API |
 
 ### PicGo Core

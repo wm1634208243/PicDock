@@ -21,8 +21,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/wm1634208243/picDock/internal/storage"
-	"github.com/wm1634208243/picDock/internal/web"
+	"github.com/wm1634208243/PicDock/internal/storage"
+	"github.com/wm1634208243/PicDock/internal/web"
 	"golang.org/x/crypto/bcrypt"
 )
 
