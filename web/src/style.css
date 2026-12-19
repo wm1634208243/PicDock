@@ -195,6 +195,33 @@ p {
 svg {
   flex-shrink: 0;
 }
+.theme-switch-mark {
+  margin: 0 5px 0 7px;
+  color: var(--muted);
+}
+html[data-theme="magazine"] .theme-icon-line {
+  stroke-width: 1.15;
+}
+html[data-theme="dark"] .theme-icon-bright,
+html[data-theme="photo"] .theme-icon-bright {
+  color: inherit;
+}
+html[data-theme="dense"] .theme-icon {
+  width: 15px;
+  height: 15px;
+}
+html[data-theme="dense"] .brand .theme-icon,
+html[data-theme="dense"] .login-brand .theme-icon {
+  width: 16px;
+  height: 16px;
+}
+html[data-theme="dense"] .upload-mark .theme-icon,
+html[data-theme="dense"] .empty-icon .theme-icon,
+html[data-theme="dense"] .guide-icon .theme-icon,
+html[data-theme="dense"] .storage-type-icon .theme-icon {
+  width: 16px;
+  height: 16px;
+}
 .theme-switch {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1319,7 +1346,11 @@ html[data-theme="magazine"] .brand {
   font-family: var(--font-ui);
 }
 html[data-theme="magazine"] .login-brand svg,
-html[data-theme="magazine"] .brand svg,
+html[data-theme="magazine"] .brand svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
 html[data-theme="magazine"] .brand-dot,
 html[data-theme="magazine"] .heading-dot {
   display: none;

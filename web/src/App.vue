@@ -1,14 +1,9 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import ThemeIcon from "./ThemeIcon.vue";
 import {
-  Anchor,
-  Images,
-  HardDrive,
-  KeyRound,
   ArrowUpRight,
-  UploadCloud,
   Plus,
-  Search,
   Copy,
   Check,
   X,
@@ -539,9 +534,10 @@ onUnmounted(() => {
   <main v-else-if="!authenticated" class="login-page">
     <div class="login-top">
       <div class="login-brand">
-        <Anchor :size="28" /><span>PicDock<span class="brand-dot">.</span></span>
+        <ThemeIcon name="logo" :theme="theme" :size="28" /><span>PicDock<span class="brand-dot">.</span></span>
       </div>
       <div class="theme-switch" role="radiogroup" aria-label="界面风格">
+        <ThemeIcon class="theme-switch-mark" name="style" :theme="theme" :size="14" />
         <button
           v-for="option in THEME_OPTIONS"
           :key="'login-' + option.id"
@@ -594,7 +590,7 @@ onUnmounted(() => {
     ></button>
     <aside class="sidebar" :class="{ open: mobileNav }">
       <a href="#" class="brand" @click.prevent="changeSection('images')"
-        ><Anchor :size="27" /><span
+        ><ThemeIcon name="logo" :theme="theme" :size="27" /><span
           >PicDock<span class="brand-dot">.</span></span
         ></a
       >
@@ -609,13 +605,13 @@ onUnmounted(() => {
           :class="{ active: section === 'images' }"
           @click="changeSection('images')"
         >
-          <Images :size="19" />图片库
+          <ThemeIcon name="gallery" :theme="theme" :size="19" />图片库
         </button>
         <button
           :class="{ active: section === 'storages' }"
           @click="changeSection('storages')"
         >
-          <HardDrive :size="19" />存储空间<span class="nav-count">{{
+          <ThemeIcon name="storage" :theme="theme" :size="19" />存储空间<span class="nav-count">{{
             storages.length
           }}</span>
         </button>
@@ -623,7 +619,7 @@ onUnmounted(() => {
           :class="{ active: section === 'tokens' }"
           @click="changeSection('tokens')"
         >
-          <KeyRound :size="19" />上传凭证
+          <ThemeIcon name="token" :theme="theme" :size="19" />上传凭证
         </button>
       </nav>
       <span class="nav-label second-label">连接与帮助</span>
@@ -632,11 +628,12 @@ onUnmounted(() => {
           :class="{ active: section === 'guide' }"
           @click="changeSection('guide')"
         >
-          <Code :size="19" />接入指南<ArrowUpRight :size="14" class="nav-end" />
+          <ThemeIcon name="guide" :theme="theme" :size="19" />接入指南<ArrowUpRight :size="14" class="nav-end" />
         </button>
       </nav>
       <div class="sidebar-bottom">
         <div class="theme-switch sidebar-theme-switch" role="radiogroup" aria-label="界面风格">
+          <ThemeIcon class="theme-switch-mark" name="style" :theme="theme" :size="14" />
           <button
             v-for="option in THEME_OPTIONS"
             :key="'sidebar-' + option.id"
@@ -655,10 +652,10 @@ onUnmounted(() => {
             <small>当前默认存储</small
             ><strong>{{ defaultStorage?.name || "加载中" }}</strong>
           </div>
-          <HardDrive :size="17" />
+          <ThemeIcon name="storage" :theme="theme" :size="17" />
         </div>
         <button class="password-link" @click="openPasswordForm">
-          <ShieldCheck :size="15" />修改密码
+          <ThemeIcon name="password" :theme="theme" :size="15" />修改密码
         </button>
         <button class="account" @click="logout">
           <span class="avatar">A</span>
@@ -681,6 +678,7 @@ onUnmounted(() => {
         </div>
         <div class="topbar-right">
           <div class="theme-switch topbar-theme-switch" role="radiogroup" aria-label="界面风格">
+            <ThemeIcon class="theme-switch-mark" name="style" :theme="theme" :size="14" />
             <button
               v-for="option in THEME_OPTIONS"
               :key="'topbar-' + option.id"
@@ -718,7 +716,7 @@ onUnmounted(() => {
               :disabled="uploading"
               @click="uploader.click()"
             >
-              <Plus :size="18" />上传图片
+              <ThemeIcon name="upload" :theme="theme" :size="18" />上传图片
             </button>
           </div>
           <section
@@ -729,7 +727,7 @@ onUnmounted(() => {
             @drop.prevent="onDrop"
           >
             <div class="upload-mark">
-              <UploadCloud :size="27" :stroke-width="1.5" />
+              <ThemeIcon name="upload" :theme="theme" :size="27" />
             </div>
             <div class="upload-copy">
               <h2>
@@ -741,7 +739,7 @@ onUnmounted(() => {
                 支持 JPG、PNG、GIF、WebP，单张最大 {{ info.max_upload_mb }} MB
               </p>
               <div class="upload-storage">
-                <HardDrive :size="13" /><label for="upload-storage"
+                <ThemeIcon name="storage" :theme="theme" :size="13" /><label for="upload-storage"
                   >上传至</label
                 ><select
                   id="upload-storage"
@@ -762,8 +760,10 @@ onUnmounted(() => {
               :disabled="uploading"
               @click="uploader.click()"
             >
-              <LoaderCircle v-if="uploading" class="spin" :size="16" /><Plus
+              <LoaderCircle v-if="uploading" class="spin" :size="16" /><ThemeIcon
                 v-else
+                name="upload"
+                :theme="theme"
                 :size="16"
               />选择图片
             </button>
@@ -829,7 +829,7 @@ onUnmounted(() => {
             </div>
             <div class="library-filters">
               <label class="search-field"
-                ><Search :size="16" /><input
+                ><ThemeIcon name="search" :theme="theme" :size="16" /><input
                   v-model="search"
                   placeholder="搜索文件名…"
                   aria-label="搜索文件名"
@@ -1014,7 +1014,12 @@ onUnmounted(() => {
             <article v-for="s in storages" :key="s.id" class="storage-card">
               <div class="storage-card-top">
                 <div class="storage-type-icon">
-                  <HardDrive v-if="s.kind === 'local'" :size="25" /><Server
+                  <ThemeIcon
+                    v-if="s.kind === 'local'"
+                    name="storage"
+                    :theme="theme"
+                    :size="25"
+                  /><Server
                     v-else
                     :size="25"
                   />
@@ -1099,7 +1104,7 @@ onUnmounted(() => {
             </button>
           </div>
           <div class="info-strip">
-            <KeyRound :size="18" />
+            <ThemeIcon name="token" :theme="theme" :size="18" />
             <p>凭证仅用于上传图片。创建后显示一次，请妥善保存。</p>
           </div>
           <div v-if="tokens.length" class="table-wrap">
@@ -1116,7 +1121,7 @@ onUnmounted(() => {
                 <tr v-for="token in tokens" :key="token.id">
                   <td>
                     <span class="token-name"
-                      ><KeyRound :size="16" />{{ token.name }}</span
+                      ><ThemeIcon name="token" :theme="theme" :size="16" />{{ token.name }}</span
                     >
                   </td>
                   <td>{{ date(token.created_at) }}</td>
@@ -1135,7 +1140,7 @@ onUnmounted(() => {
           </div>
           <section v-else class="empty-state">
             <div class="empty-icon">
-              <KeyRound :size="30" :stroke-width="1.3" />
+              <ThemeIcon name="token" :theme="theme" :size="30" />
             </div>
             <h2>创建第一个上传凭证</h2>
             <p>把图坞连接到 PicGo，让上传更顺手。</p>
@@ -1153,7 +1158,7 @@ onUnmounted(() => {
             </div>
           </div>
           <section class="guide-card">
-            <div class="guide-icon"><UploadCloud :size="23" /></div>
+            <div class="guide-icon"><ThemeIcon name="upload" :theme="theme" :size="23" /></div>
             <h2>连接 PicGo</h2>
             <p>
               在项目仓库下载 <code>picgo-plugin-picdock</code> 文件夹，通过
@@ -1188,7 +1193,7 @@ onUnmounted(() => {
             /></a>
           </section>
           <section class="guide-card">
-            <div class="guide-icon"><Code :size="23" /></div>
+            <div class="guide-icon"><ThemeIcon name="guide" :theme="theme" :size="23" /></div>
             <h2>HTTP 上传接口</h2>
             <p>
               发送 <code>multipart/form-data</code> 请求，文件字段为

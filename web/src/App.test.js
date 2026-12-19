@@ -259,6 +259,41 @@ describe("admin UI", () => {
     wrapper.unmount();
   });
 
+  test("uses a matching icon set for each admin theme", async () => {
+    mockApi(signedInHandlers());
+    const expected = {
+      magazine: "line",
+      soft: "filled",
+      dark: "bright",
+      dense: "dense",
+      photo: "bright",
+    };
+    for (const [theme, set] of Object.entries(expected)) {
+      window.localStorage.setItem("picdock-admin-theme", theme);
+      const wrapper = await mountApp();
+      expect(document.documentElement.dataset.theme).toBe(theme);
+      const icons = wrapper.findAll("[data-icon-set]");
+      expect(icons.length).toBeGreaterThan(8);
+      expect(icons.every((icon) => icon.attributes("data-icon-set") === set)).toBe(
+        true,
+      );
+      for (const name of [
+        "logo",
+        "gallery",
+        "storage",
+        "token",
+        "guide",
+        "password",
+        "upload",
+        "search",
+        "style",
+      ]) {
+        expect(wrapper.find(`[data-icon="${name}"]`).exists()).toBe(true);
+      }
+      wrapper.unmount();
+    }
+  });
+
   test("renders gallery, storage, tokens, and guide in the new themes", async () => {
     mockApi(signedInHandlers());
     for (const theme of ["dark", "dense", "photo"]) {
