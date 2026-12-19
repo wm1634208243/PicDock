@@ -556,7 +556,7 @@ func TestThemeZipParsingAndSecurity(t *testing.T) {
 	maxVal := float64(24)
 	manifest, _ := json.Marshal(themeManifest{
 		Schema:       "picdock-theme/v2",
-		Short:        "komari-glass",
+		Short:        "aurora-glass",
 		Name:         "毛玻璃顶栏",
 		Description:  "测试主题包",
 		Author:       "tester",
@@ -574,22 +574,22 @@ func TestThemeZipParsingAndSecurity(t *testing.T) {
 		ConfigValues: map[string]any{"radius": 99},
 	})
 	rawZip := makeTestZip(t, map[string]string{
-		"komari-glass-1.0.0/picdock-theme.json": string(manifest),
-		"komari-glass-1.0.0/theme.css":          ".brand { letter-spacing: 0.01em; }",
-		"komari-glass-1.0.0/preview.png":        "pngdata",
-		"komari-glass-1.0.0/wallpaper.png":      "wpdata",
+		"aurora-glass-1.0.0/picdock-theme.json": string(manifest),
+		"aurora-glass-1.0.0/theme.css":          ".brand { letter-spacing: 0.01em; }",
+		"aurora-glass-1.0.0/preview.png":        "pngdata",
+		"aurora-glass-1.0.0/wallpaper.png":      "wpdata",
 	})
 	pack, err := parseThemeZipBytes(rawZip)
 	if err != nil {
 		t.Fatalf("expected valid theme zip, got error: %v", err)
 	}
-	if pack.id != "komari-glass" || pack.payload.Layout != "topbar" || pack.payload.SurfaceStyle != "glass" {
+	if pack.id != "aurora-glass" || pack.payload.Layout != "topbar" || pack.payload.SurfaceStyle != "glass" {
 		t.Fatalf("unexpected parsed pack metadata: %+v", pack.payload)
 	}
-	if pack.payload.Preview != "/theme-assets/komari-glass/preview.png" {
+	if pack.payload.Preview != "/theme-assets/aurora-glass/preview.png" {
 		t.Fatalf("expected auto-detected preview URL, got %s", pack.payload.Preview)
 	}
-	if pack.payload.Wallpaper != "/theme-assets/komari-glass/wallpaper.png" {
+	if pack.payload.Wallpaper != "/theme-assets/aurora-glass/wallpaper.png" {
 		t.Fatalf("expected rewritten wallpaper URL, got %s", pack.payload.Wallpaper)
 	}
 	if pack.payload.ConfigValues["radius"] != float64(24) {
@@ -639,7 +639,7 @@ func TestSPAThemeZipAndManifestValidation(t *testing.T) {
 	manifestBytes, _ := json.Marshal(spaThemeManifest{
 		Name:        "Waterfall Pro",
 		Short:       "waterfall-pro",
-		Description: "Komari-style SPA theme",
+		Description: "Pluggable SPA gallery theme",
 		Version:     "1.2.0",
 		Author:      "tester",
 		Configuration: spaThemeConfiguration{

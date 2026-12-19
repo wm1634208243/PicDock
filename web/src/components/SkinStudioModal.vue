@@ -632,8 +632,13 @@ async function installImport() {
             <div style="font-size: 13.5px; font-weight: 500">
               拖拽上传 <code>.zip</code> 主题包或 <code>.json</code> 清单
             </div>
-            <p class="field-help" style="max-width: 480px">
-              类似 Komari 主题包规范：<code>.zip</code> 内含 <code>picdock-theme.json</code>、可选 <code>theme.css</code>、<code>preview.png</code>、壁纸与 <code>.woff2</code> 字体；仅加载样式与静态资源，绝不执行第三方 JS。
+            <p class="field-help" style="max-width: 500px">
+              PicDock 后台皮肤包（<code>.zip</code>）：内含 <code>picdock-theme.json</code>、可选 <code>theme.css</code>、<code>preview.png</code>、壁纸与 <code>.woff2</code> 字体；仅加载样式与静态资源，不执行第三方 JS。详见
+              <a
+                href="https://github.com/wm1634208243/PicDock/blob/main/docs/theme-development.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >主题开发文档</a>。
             </p>
             <button type="button" class="btn btn-secondary btn-sm" :disabled="saving" @click="fileInput.click()">
               <Upload :size="14" />选择本地主题包

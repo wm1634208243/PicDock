@@ -382,12 +382,12 @@ describe("PicDock admin UI", () => {
     wrapper.unmount();
   });
 
-  test("applies layout, font, density, surface_style, and config_schema options for Komari-style themes", async () => {
+  test("applies layout, font, density, surface_style, and config_schema options for custom themes", async () => {
     const installed = [
       {
         id: "aurora-glass",
         name: "极光毛玻璃",
-        description: "Komari 风格主题",
+        description: "自定义风格主题",
         author: "Tester",
         version: "2.0.0",
         mode: "light",

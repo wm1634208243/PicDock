@@ -132,8 +132,8 @@ async function saveServerSettings() {
       <div class="field" style="padding-top: 12px; border-top: 1px solid var(--border)">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px">
           <div class="setting-info">
-            <strong>自定义主题与主题包（Komari 风格）</strong>
-            <span>支持可视化调整布局/字体/密度/毛玻璃质感、上传 <code>.zip</code> 主题包（含清单、CSS、预览图、壁纸与字体）或从 GitHub 远程安装，保存在数据库并多设备同步。</span>
+            <strong>自定义后台皮肤与主题包</strong>
+            <span>支持调整布局/字体/密度/毛玻璃质感、上传 <code>.zip</code> 皮肤包（清单、CSS、预览图、壁纸与字体）或从 GitHub 安装（<a href="https://github.com/wm1634208243/PicDock/blob/main/docs/theme-development.md" target="_blank" rel="noopener noreferrer">开发文档</a>）。</span>
           </div>
           <div class="toolbar-group">
             <button type="button" class="btn btn-primary btn-sm" @click="$emit('open-studio', null, 'studio')">
@@ -268,7 +268,7 @@ async function saveServerSettings() {
       <div class="setting-row">
         <div class="setting-info">
           <strong>内置皮肤导航布局</strong>
-          <span>切换左侧边栏或 Komari 风格的顶部横栏（仅对内置皮肤生效，自定义主题使用自身布局设置）。</span>
+          <span>切换左侧边栏或顶部横栏导航（仅对内置皮肤生效，自定义主题使用自身布局设置）。</span>
         </div>
         <div class="segmented" role="group" aria-label="导航布局设置">
           <button

@@ -1484,7 +1484,7 @@ html[data-surface="glass"] .sidebar {
   background: color-mix(in srgb, var(--sidebar-bg) 80%, transparent);
 }
 
-/* Topbar navigation layout (Komari-style horizontal shell) */
+/* Topbar navigation layout (horizontal shell) */
 .topbar-brand,
 .topbar-nav,
 .topbar-logout {
@@ -1563,7 +1563,7 @@ html[data-surface="glass"] .sidebar {
   }
 }
 
-/* Komari-style Theme Gallery Cards */
+/* Theme Gallery Cards */
 .theme-pack-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

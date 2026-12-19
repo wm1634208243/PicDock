@@ -156,7 +156,7 @@ export const SKIN_PRESETS = [
     density: "spacious",
     font: "sans",
     surface_style: "glass",
-    description: "顶部导航 + 轻透毛玻璃卡片（Komari 风）",
+    description: "顶部导航 + 轻透毛玻璃卡片",
     variables: {
       "--bg": "#f1f5f9",
       "--bg-subtle": "#e2e8f0",
