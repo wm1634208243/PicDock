@@ -11,8 +11,8 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 - **Sharing**: Copy direct URLs, Markdown, HTML `<img>`, BBCode, or a custom template; configurable auto-copy mode (`all` / `single` / `off`); batch copy and batch move to album.
 - **Recycle bin**: Deleting moves images to the recycle bin (public `/i/` and `/t/` return 404 immediately, private cached thumbnails for admins). Supports configurable auto-purge days (`0` to disable, or `1–365`), restore, batch physical purge, and empty trash.
 - **Multi-storage**: Local disk, MinIO, Amazon S3 / S3-compatible services, and Alibaba Cloud OSS. Edit endpoint/public URL/credentials (leave blank to keep saved keys), test connections before saving, copy Storage IDs, view active/trash byte stats, and **migrate images across storages**.
-- **Tokens & PicGo**: Upload tokens support optional default storage binding and expiration. Bundled PicGo plugin for desktop and Core.
-- **Five built-in skins + custom admin skin packs**: Preserves all five original skins (`magazine`, `soft`, `dark`, `dense`, `photo`) plus `system`, accessible from the top-right appearance popover along with navigation layout (**sidebar / topbar**), view mode, zoom, and fit controls. Includes a **visual theme studio** (layout, font family, density, flat/border/shadow/glass surfaces, colors, wallpaper with blur & tint, safe custom CSS), declarative `config_schema` options, **`.zip` / `.json` skin-pack upload & export** (`picdock-theme.json`, `theme.css`, `preview.png`, wallpaper, `.woff2` fonts stored under `UPLOAD_DIR/.themes/<id>`), and HTTPS GitHub remote install—no third-party JS executed.
+- **Tokens & PicGo**: Upload tokens support optional default storage binding and expiration. Download **`picgo-plugin-picdock.zip`** directly from **Integration Guide** (with a pre-filled `PUBLIC_URL` README) and browse the built-in **API reference, multi-language upload snippets, and theme developer docs** in-app.
+- **Five built-in skins + custom admin skin packs**: Preserves all five original skins (`magazine`, `soft`, `dark`, `dense`, `photo`) plus `system`, accessible from the top-right appearance popover along with navigation layout (**sidebar / topbar**), view mode, zoom, and fit controls. Includes a **non-blocking docked theme studio drawer** (left/right dock toggle & collapse-to-peek full-page preview for layout, font family, density, flat/border/shadow/glass surfaces, colors, wallpaper with blur & tint, safe custom CSS), declarative `config_schema` options, **`.zip` / `.json` skin-pack upload & export** (`picdock-theme.json`, `theme.css`, `preview.png`, wallpaper, `.woff2` fonts stored under `UPLOAD_DIR/.themes/<id>`), and HTTPS GitHub remote install—no third-party JS executed.
 - **Public gallery & pluggable SPA theme packs**: The admin console is locked at **`/admin/`** while `/` serves the public gallery (disabled by default, redirecting `/` to `/admin/`; when enabled, exposes either only public-flagged albums or all non-trashed images). Upload full compiled SPA `.zip` archives (`picdock-spa-theme.json` + `dist/`) built with any framework (React/Vue/Svelte/vanilla JS), install from GitHub latest releases, configure via `managed`/`raw`/`redirect` schemas, receive server-injected `window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`, or start from the embedded default gallery template. See the [Theme & Skin Pack Developer Guide](docs/theme-development.en.md).
 - **Security & deployment**: PostgreSQL metadata, AES-256-GCM encrypted storage credentials, SHA-256 hashed upload tokens, proxy-aware login rate limiting, Docker Compose deployment, and optional prebuilt GHCR images.
 
@@ -48,7 +48,7 @@ docker compose ps
 docker compose logs -f app
 ```
 
-Open the address configured in `PUBLIC_URL` and sign in with the administrator credentials from `.env`. Local disk is the initial default storage. Upload an image to obtain a direct URL.
+Open `PUBLIC_URL/admin/` (when the public gallery is disabled, `PUBLIC_URL` automatically redirects to `/admin/`) and sign in with the administrator credentials from `.env`. Local disk is the initial default storage. Upload an image to obtain a direct URL.
 
 `PUBLIC_URL` must match the browser's actual scheme, hostname, and port. Deploy at the domain root. Changing this value affects newly returned image URLs. The initial administrator credentials are stored in PostgreSQL on first startup. Changes to the bootstrap credentials in `.env` take effect when initializing a new database. After signing in, the administrator can change the password in the web UI. New passwords must contain 12–72 bytes.
 
@@ -131,8 +131,8 @@ The repository includes `picgo-plugin-picdock/`, which can be imported locally.
 
 ### PicGo desktop
 
-1. Download or clone this repository.
-2. Open PicGo's plugin settings, choose the local-plugin import option, and select the `picgo-plugin-picdock` directory.
+1. Sign in to the admin console (`/admin/`), open **Integration Guide**, and click **Download PicGo Plugin (.zip)**, then extract it (or clone this repo to use `picgo-plugin-picdock`).
+2. Open PicGo's plugin settings, choose the local-plugin import option, and select the extracted `picgo-plugin-picdock` directory.
 3. Select `PicDock` in the uploader settings and configure the fields below.
 4. Save, make it the default uploader, and upload an image.
 
@@ -237,6 +237,8 @@ Public routes support GET and HEAD without authentication.
 | `/api/spa-themes/settings`  | `{"short":"...","data":{...}}`                                                                      | Persist `managed` SPA theme configuration values            |
 | `/api/spa-themes/delete`    | `{"short":"..."}`                                                                                   | Delete a custom SPA theme pack and its `dist/` directory    |
 | `/api/spa-themes/template`  | GET                                                                                                 | Download the starter SPA theme `.zip` template              |
+| `/api/guide/picgo-plugin`   | GET                                                                                                 | Download `picgo-plugin-picdock.zip` pre-filled with `PUBLIC_URL` |
+| `/api/docs/theme-development` | GET `?lang=zh\|en`                                                                                | Read embedded theme & SPA pack developer docs (Markdown)    |
 | `/api/public/site`          | GET (public)                                                                                        | Public gallery status, metadata, and active theme config    |
 | `/api/public/albums`        | GET (public)                                                                                        | List public albums and cover thumbnails                     |
 | `/api/public/images`        | GET (public `?page=&album_id=&q=`)                                                                  | Paginate public images (excludes trash & private albums)    |
@@ -297,7 +299,7 @@ go run ./cmd/picdock
 
 Start PostgreSQL and create the `picdock` role and database beforehand. Save and reuse your development `ENCRYPTION_KEY`.
 
-For Vite hot reload, set `PUBLIC_URL=http://localhost:5173`, keep the Go server listening on port 8080, and run `npm run dev --prefix web` in another terminal. Open `http://localhost:5173`; Vite proxies API, image, and thumbnail requests.
+For Vite hot reload, set `PUBLIC_URL=http://localhost:5173`, keep the Go server listening on port 8080, and run `npm run dev --prefix web` in another terminal. Open `http://localhost:5173/admin/`; Vite proxies API, image, thumbnail, and theme-asset requests.
 
 ```bash
 go vet ./...

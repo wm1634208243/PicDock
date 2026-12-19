@@ -11,8 +11,8 @@
 - **分享与复制**：支持直链、Markdown、HTML `<img>`、BBCode 及自定义模板；上传后可选「全部自动复制 / 仅单张复制 / 关闭」，支持批量复制、批量移动相册。
 - **回收站**：删除先移入回收站（对外直链立即返回 404，后台缩略图私密缓存），可自定义自动清空周期（永不 / 1–365 天），支持恢复、批量彻底删除与清空回收站（从存储物理删除文件）。
 - **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
-- **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；附带 PicGo 桌面端与 Core 本地插件。
-- **5 套原创皮肤 + 自定义后台皮肤包**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**可视化主题工坊**（导航布局、字体风格、界面密度、扁平/描边/阴影/毛玻璃质感、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
+- **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；管理后台「接入指南」支持**一键下载 `picgo-plugin-picdock.zip`**（内附预填当前站点 `PUBLIC_URL` 的说明），并内置 **API 参考与主题/皮肤包开发文档**（支持中英文切换、代码块复制与 `cURL / JS / Python` 上传示例）。
+- **5 套原创皮肤 + 自定义后台皮肤包**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**无遮罩侧边停靠主题工坊**（支持左右停靠切换与收起全屏预览，实时调整布局、字体、密度、扁平/描边/阴影/毛玻璃质感、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
 - **公开画廊 & 可插拔 SPA 主题包**：管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式画廊与 `.zip` 模板。详见 [主题与皮肤包开发文档](docs/theme-development.md)。
 - **安全与部署**：PostgreSQL 元数据、AES-256-GCM 加密存储凭证、SHA-256 摘要保存上传凭证、兼容反向代理的登录限流；Docker Compose 部署并支持可选 GHCR 预构建镜像。
 
@@ -48,7 +48,7 @@ docker compose ps
 docker compose logs -f app
 ```
 
-打开 `PUBLIC_URL` 对应的网址，使用 `.env` 中的管理员账号登录。默认存储为本地磁盘，上传后即可复制图片直链。
+打开 `PUBLIC_URL/admin/`（公开画廊未开启时，访问 `PUBLIC_URL` 也会自动跳转至 `/admin/`），使用 `.env` 中的管理员账号登录。默认存储为本地磁盘，上传后即可复制图片直链。
 
 `PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。登录后可在管理界面修改密码，新密码长度为 12–72 字节。
 
@@ -131,8 +131,8 @@ MinIO 的 9000 和 9001 端口默认仅绑定主机回环地址，应用容器�
 
 ### PicGo 桌面端
 
-1. 下载或克隆本仓库。
-2. 在 PicGo「插件设置」中选择「导入本地插件」，选择仓库的 `picgo-plugin-picdock` 文件夹。
+1. 登录 PicDock 管理后台（`/admin/`），在「接入指南」直接点击 **下载 PicGo 插件 (.zip)** 并解压（或直接克隆本仓库使用 `picgo-plugin-picdock` 目录）。
+2. 在 PicGo「插件设置」中选择「导入本地插件」，选择解压后的 `picgo-plugin-picdock` 文件夹。
 3. 在图床设置中选择 `PicDock`，填写下面的参数。
 4. 保存并设为默认图床，选择图片上传。
 
@@ -237,6 +237,8 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/spa-themes/settings` | `{"short":"...","data":{...}}`                    | 保存 SPA 主题 `managed` 配置项                     |
 | `/api/spa-themes/delete` | `{"short":"..."}`                                   | 删除非默认 SPA 主题包及其 `dist/` 目录             |
 | `/api/spa-themes/template` | GET                                               | 下载可改写的 SPA 主题开发模板（`.zip`）            |
+| `/api/guide/picgo-plugin` | GET                                                | 下载预填当前 `PUBLIC_URL` 的 `picgo-plugin-picdock.zip` |
+| `/api/docs/theme-development` | GET `?lang=zh\|en`                             | 读取内嵌的主题与皮肤包开发文档（Markdown）         |
 | `/api/public/site`       | GET（公开）                                         | 读取公开画廊开关、站点信息与当前主题配置           |
 | `/api/public/albums`     | GET（公开）                                         | 读取公开相册列表与封面                             |
 | `/api/public/images`     | GET（公开 `?page=&album_id=&q=`）                   | 分页查询公开图片（严格排除回收站与未公开相册）     |
@@ -297,7 +299,7 @@ go run ./cmd/picdock
 
 数据库服务需先启动，`picdock` 用户和数据库需提前创建。保留并复用开发环境的 `ENCRYPTION_KEY`。
 
-运行 Vite 热更新时设置 `PUBLIC_URL=http://localhost:5173`，Go 服务继续监听 8080，再在另一个终端启动 `npm run dev --prefix web`。从 `http://localhost:5173` 使用网页，Vite 会代理 API、原图和缩略图请求。
+运行 Vite 热更新时设置 `PUBLIC_URL=http://localhost:5173`，Go 服务继续监听 8080，再在另一个终端启动 `npm run dev --prefix web`。从 `http://localhost:5173/admin/` 使用后台，Vite 会代理 API、原图、缩略图和主题资源请求。
 
 ```bash
 go vet ./...
