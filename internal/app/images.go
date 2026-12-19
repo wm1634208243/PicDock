@@ -38,10 +38,11 @@ type imageView struct {
 	Width        int       `json:"width"`
 	Height       int       `json:"height"`
 	SHA256       string    `json:"sha256"`
-	CreatedAt    time.Time `json:"created_at"`
-	URL          string    `json:"url"`
-	ThumbnailURL string    `json:"thumbnail_url"`
-	Markdown     string    `json:"markdown"`
+	CreatedAt    time.Time  `json:"created_at"`
+	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
+	URL          string     `json:"url"`
+	ThumbnailURL string     `json:"thumbnail_url"`
+	Markdown     string     `json:"markdown"`
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
@@ -157,6 +158,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 		Page      int    `json:"page"`
 		Search    string `json:"search"`
 		StorageID string `json:"storage_id"`
+		Trashed   bool   `json:"trashed"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		return err
@@ -177,6 +179,13 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	}
 	args := []any{"%" + req.Search + "%"}
 	filter := ` WHERE i.state='ready' AND i.filename ILIKE $1`
+	orderBy := ` ORDER BY i.created_at DESC,i.id`
+	if req.Trashed {
+		filter += ` AND i.deleted_at IS NOT NULL`
+		orderBy = ` ORDER BY i.deleted_at DESC,i.id`
+	} else {
+		filter += ` AND i.deleted_at IS NULL`
+	}
 	if req.StorageID != "" {
 		args = append(args, req.StorageID)
 		filter += ` AND i.storage_id=$2`
@@ -185,7 +194,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images i"+filter, args...).Scan(&total); err != nil {
 		return err
 	}
-	rows, err := s.db.Query(r.Context(), `SELECT i.id,i.filename,i.storage_id,s.name,i.mime,i.extension,i.size,i.width,i.height,i.sha256,i.created_at FROM images i JOIN storages s ON s.id=i.storage_id`+filter+` ORDER BY i.created_at DESC,i.id LIMIT 24 OFFSET $`+strconv.Itoa(len(args)+1), append(args, (req.Page-1)*24)...)
+	rows, err := s.db.Query(r.Context(), `SELECT i.id,i.filename,i.storage_id,s.name,i.mime,i.extension,i.size,i.width,i.height,i.sha256,i.created_at,i.deleted_at FROM images i JOIN storages s ON s.id=i.storage_id`+filter+orderBy+` LIMIT 24 OFFSET $`+strconv.Itoa(len(args)+1), append(args, (req.Page-1)*24)...)
 	if err != nil {
 		return err
 	}
@@ -193,11 +202,15 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	list := []imageView{}
 	for rows.Next() {
 		var v imageView
-		if err := rows.Scan(&v.ID, &v.Filename, &v.StorageID, &v.StorageName, &v.MIME, &v.Extension, &v.Size, &v.Width, &v.Height, &v.SHA256, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.Filename, &v.StorageID, &v.StorageName, &v.MIME, &v.Extension, &v.Size, &v.Width, &v.Height, &v.SHA256, &v.CreatedAt, &v.DeletedAt); err != nil {
 			return err
 		}
 		v.URL = s.imageURL(v.ID, v.Extension)
-		v.ThumbnailURL = "/t/" + v.ID + "." + v.Extension
+		if req.Trashed {
+			v.ThumbnailURL = "/api/trash/preview/" + v.ID + "." + v.Extension
+		} else {
+			v.ThumbnailURL = "/t/" + v.ID + "." + v.Extension
+		}
 		v.Markdown = "![" + markdownAlt(v.Filename) + "](" + v.URL + ")"
 		list = append(list, v)
 	}
@@ -205,6 +218,33 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return respond(w, 200, map[string]any{"items": list, "total": total, "page": req.Page, "page_size": 24})
+}
+
+func (s *Server) softDeleteIDs(ctx context.Context, ids []string) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	tag, err := s.db.Exec(ctx, "UPDATE images SET deleted_at=NOW() WHERE id = ANY($1::uuid[]) AND state='ready' AND deleted_at IS NULL", ids)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		s.forgetImage(id)
+		_ = os.Remove(s.thumbnailPath(id))
+	}
+	return tag.RowsAffected(), nil
+}
+
+func validateIDs(ids []string) error {
+	if len(ids) == 0 || len(ids) > 100 {
+		return problem(400, "invalid_ids", "Expected between 1 and 100 image IDs")
+	}
+	for _, id := range ids {
+		if err := parseID(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) error {
@@ -217,10 +257,168 @@ func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) error {
 	if err := parseID(req.ID); err != nil {
 		return err
 	}
-	if err := s.removeImage(r.Context(), req.ID, false); err != nil {
+	if _, err := s.softDeleteIDs(r.Context(), []string{req.ID}); err != nil {
 		return err
 	}
 	return respond(w, 200, map[string]bool{"deleted": true})
+}
+
+func (s *Server) batchDeleteImages(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	count, err := s.softDeleteIDs(r.Context(), req.IDs)
+	if err != nil {
+		return err
+	}
+	return respond(w, 200, map[string]any{"deleted": count})
+}
+
+func (s *Server) restoreImages(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	tag, err := s.db.Exec(r.Context(), "UPDATE images SET deleted_at=NULL WHERE id = ANY($1::uuid[]) AND state='ready' AND deleted_at IS NOT NULL", req.IDs)
+	if err != nil {
+		return err
+	}
+	for _, id := range req.IDs {
+		s.forgetImage(id)
+	}
+	return respond(w, 200, map[string]any{"restored": tag.RowsAffected()})
+}
+
+func (s *Server) purgeImages(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	purged := 0
+	for _, id := range req.IDs {
+		if err := s.removeImage(r.Context(), id, false); err != nil {
+			return err
+		}
+		purged++
+	}
+	return respond(w, 200, map[string]any{"purged": purged})
+}
+
+func (s *Server) emptyTrash(w http.ResponseWriter, r *http.Request) error {
+	var req struct{}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	purged := 0
+	for {
+		rows, err := s.db.Query(r.Context(), "SELECT id FROM images WHERE state='ready' AND deleted_at IS NOT NULL ORDER BY deleted_at ASC, id LIMIT 100")
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if len(ids) == 0 {
+			break
+		}
+		for _, id := range ids {
+			if err := s.removeImage(r.Context(), id, false); err != nil {
+				return err
+			}
+			purged++
+		}
+	}
+	return respond(w, 200, map[string]any{"purged": purged})
+}
+
+func (s *Server) trashRetentionDays(ctx context.Context) int {
+	var raw string
+	if err := s.db.QueryRow(ctx, "SELECT value FROM settings WHERE key='trash_retention_days'").Scan(&raw); err != nil {
+		return 30
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days < 0 || days > 365 {
+		return 30
+	}
+	return days
+}
+
+func (s *Server) trashSettings(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		RetentionDays *int `json:"retention_days"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if req.RetentionDays != nil {
+		days := *req.RetentionDays
+		if days < 0 || days > 365 {
+			return problem(400, "invalid_retention_days", "回收站保留天数需为 0（永不清空）或 1–365 天")
+		}
+		if _, err := s.db.Exec(r.Context(), "INSERT INTO settings(key, value) VALUES ('trash_retention_days', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", strconv.Itoa(days)); err != nil {
+			return err
+		}
+	}
+	days := s.trashRetentionDays(r.Context())
+	var count int
+	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images WHERE state='ready' AND deleted_at IS NOT NULL").Scan(&count); err != nil {
+		return err
+	}
+	return respond(w, 200, map[string]any{"retention_days": days, "count": count})
+}
+
+func (s *Server) serveTrashPreview(w http.ResponseWriter, r *http.Request) error {
+	file := r.PathValue("file")
+	ext := path.Ext(file)
+	id := strings.TrimSuffix(file, ext)
+	if uuid.Validate(id) != nil {
+		return problem(404, "image_not_found", "Image not found")
+	}
+	var storageID, key, mime, extension string
+	err := s.db.QueryRow(r.Context(), "SELECT storage_id,object_key,mime,extension FROM images WHERE id=$1 AND state='ready' AND deleted_at IS NOT NULL", id).Scan(&storageID, &key, &mime, &extension)
+	if errors.Is(err, pgx.ErrNoRows) || ext != "."+extension {
+		return problem(404, "image_not_found", "Image not found")
+	}
+	if err != nil {
+		return err
+	}
+	_, b, err := s.storageAndBackend(r.Context(), storageID)
+	if err != nil {
+		return err
+	}
+	obj, err := b.Open(r.Context(), key)
+	if err != nil {
+		slog.Error("trash preview read failed", "image_id", id, "error", err)
+		return problem(502, "image_unavailable", "Image storage is temporarily unavailable")
+	}
+	defer obj.Close()
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = io.Copy(w, obj)
+	return nil
 }
 
 // A row lock serializes deletion and cleanup across application instances.
@@ -473,6 +671,27 @@ func (s *Server) cleanup(parent context.Context) {
 	for _, id := range ids {
 		if err := s.removeImage(ctx, id, true); err != nil {
 			slog.Error("stale upload cleanup failed", "image_id", id, "error", err)
+		}
+	}
+	if days := s.trashRetentionDays(ctx); days > 0 {
+		trashRows, err := s.db.Query(ctx, "SELECT id FROM images WHERE state='ready' AND deleted_at IS NOT NULL AND deleted_at < NOW() - make_interval(days => $1) ORDER BY deleted_at ASC LIMIT 100", days)
+		if err != nil {
+			slog.Error("trash cleanup query failed", "error", err)
+			return
+		}
+		var expired []string
+		for trashRows.Next() {
+			var id string
+			if err = trashRows.Scan(&id); err != nil {
+				break
+			}
+			expired = append(expired, id)
+		}
+		trashRows.Close()
+		for _, id := range expired {
+			if err := s.removeImage(ctx, id, false); err != nil {
+				slog.Error("trash auto-purge failed", "image_id", id, "error", err)
+			}
 		}
 	}
 }

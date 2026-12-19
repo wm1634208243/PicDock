@@ -19,6 +19,7 @@ import {
   ImagePlus,
   Code,
   CheckCircle2,
+  RotateCcw,
 } from "@lucide/vue";
 
 const section = ref("images");
@@ -46,6 +47,14 @@ const uploading = ref(false);
 const dragging = ref(false);
 const uploadResults = ref([]);
 const selectedImage = ref(null);
+const selectedIds = ref([]);
+const trashItems = ref([]);
+const trashTotal = ref(0);
+const trashPage = ref(1);
+const trashRetentionDays = ref(30);
+const trashCount = ref(0);
+const loadingTrash = ref(false);
+const trashSelectedIds = ref([]);
 const showStorageForm = ref(false);
 const storageForm = reactive({
   name: "",
@@ -156,12 +165,26 @@ const sectionTitle = computed(
   () =>
     ({
       images: "图片库",
+      trash: "回收站",
       storages: "存储空间",
       tokens: "上传凭证",
       guide: "接入指南",
     })[section.value],
 );
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / 24)));
+const trashTotalPages = computed(() =>
+  Math.max(1, Math.ceil(trashTotal.value / 24)),
+);
+const allPageSelected = computed(
+  () =>
+    images.value.length > 0 &&
+    images.value.every((img) => selectedIds.value.includes(img.id)),
+);
+const allTrashSelected = computed(
+  () =>
+    trashItems.value.length > 0 &&
+    trashItems.value.every((img) => trashSelectedIds.value.includes(img.id)),
+);
 const uploadEndpoint = computed(() => info.value.public_url + "/api/upload");
 const curlExample = computed(
   () =>
@@ -254,7 +277,59 @@ async function logout() {
   }
 }
 async function refresh() {
-  await Promise.all([loadImages(), loadStorages(), loadTokens()]);
+  await Promise.all([
+    loadImages(),
+    loadStorages(),
+    loadTokens(),
+    loadTrashSettings(),
+  ]);
+  if (section.value === "trash") await loadTrash();
+}
+async function loadTrashSettings() {
+  try {
+    const data = await api("trash/settings");
+    trashRetentionDays.value = data.retention_days;
+    trashCount.value = data.count;
+  } catch {
+    /* ignore older backend */
+  }
+}
+async function loadTrash() {
+  loadingTrash.value = true;
+  try {
+    const data = await api("images/list", {
+      page: trashPage.value,
+      trashed: true,
+    });
+    trashItems.value = data.items;
+    trashTotal.value = data.total;
+    trashCount.value = data.total;
+    trashSelectedIds.value = trashSelectedIds.value.filter((id) =>
+      data.items.some((item) => item.id === id),
+    );
+  } finally {
+    loadingTrash.value = false;
+  }
+}
+async function changeTrashPage(value) {
+  trashPage.value = value;
+  trashSelectedIds.value = [];
+  await loadTrash().catch((e) => notify(e.message, true));
+}
+async function updateTrashRetention(days) {
+  const num = Number(days);
+  try {
+    const data = await api("trash/settings", { retention_days: num });
+    trashRetentionDays.value = data.retention_days;
+    trashCount.value = data.count;
+    notify(
+      num === 0
+        ? "已设为永不自动清空回收站"
+        : `已设为 ${num} 天后自动清空回收站`,
+    );
+  } catch (error) {
+    notify(error.message, true);
+  }
 }
 async function loadStorages() {
   storages.value = await api("storages/list");
@@ -274,6 +349,9 @@ async function loadImages() {
     if (request === imageRequest) {
       images.value = data.items;
       total.value = data.total;
+      selectedIds.value = selectedIds.value.filter((id) =>
+        data.items.some((item) => item.id === id),
+      );
     }
   } finally {
     if (request === imageRequest) loadingImages.value = false;
@@ -282,6 +360,14 @@ async function loadImages() {
 function changeSection(value) {
   section.value = value;
   mobileNav.value = false;
+  selectedIds.value = [];
+  trashSelectedIds.value = [];
+  if (value === "trash") {
+    trashPage.value = 1;
+    Promise.all([loadTrash(), loadTrashSettings()]).catch((e) =>
+      notify(e.message, true),
+    );
+  }
 }
 function searchImages() {
   clearTimeout(searchTimer);
@@ -428,16 +514,114 @@ async function confirmAction() {
 }
 function deleteImage(image) {
   ask(
-    "删除这张图片？",
-    `“${image.filename}”将从存储中删除，现有直链将失效。`,
+    "移入回收站？",
+    `“${image.filename}”将移入回收站，直链会暂时失效。可在回收站恢复，清空或到期后会从存储中彻底删除。`,
     async () => {
       await api("images/delete", { id: image.id });
-      selectedImage.value = null;
+      if (selectedImage.value?.id === image.id) selectedImage.value = null;
       if (images.value.length === 1 && page.value > 1) page.value--;
-      await Promise.all([loadImages(), loadStorages()]);
-      notify("图片已删除");
+      await Promise.all([loadImages(), loadStorages(), loadTrashSettings()]);
+      notify("已移入回收站");
     },
   );
+}
+function toggleSelect(id) {
+  if (selectedIds.value.includes(id)) {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id);
+  } else {
+    selectedIds.value = [...selectedIds.value, id];
+  }
+}
+function toggleSelectAll() {
+  selectedIds.value = allPageSelected.value
+    ? []
+    : images.value.map((img) => img.id);
+}
+function batchDeleteSelected() {
+  const ids = [...selectedIds.value];
+  if (!ids.length) return;
+  ask(
+    `将 ${ids.length} 张图片移入回收站？`,
+    "移入回收站后直链会暂时失效，可在回收站恢复，清空或到期后会从存储中彻底删除。",
+    async () => {
+      const data = await api("images/batch-delete", { ids });
+      selectedIds.value = [];
+      if (selectedImage.value && ids.includes(selectedImage.value.id)) {
+        selectedImage.value = null;
+      }
+      if (images.value.length <= ids.length && page.value > 1) page.value--;
+      await Promise.all([loadImages(), loadStorages(), loadTrashSettings()]);
+      notify(`已将 ${data.deleted} 张图片移入回收站`);
+    },
+  );
+}
+function toggleTrashSelect(id) {
+  if (trashSelectedIds.value.includes(id)) {
+    trashSelectedIds.value = trashSelectedIds.value.filter(
+      (item) => item !== id,
+    );
+  } else {
+    trashSelectedIds.value = [...trashSelectedIds.value, id];
+  }
+}
+function toggleTrashSelectAll() {
+  trashSelectedIds.value = allTrashSelected.value
+    ? []
+    : trashItems.value.map((img) => img.id);
+}
+async function restoreIDs(ids) {
+  if (!ids.length) return;
+  try {
+    const data = await api("images/restore", { ids });
+    trashSelectedIds.value = [];
+    if (trashItems.value.length <= ids.length && trashPage.value > 1) {
+      trashPage.value--;
+    }
+    await Promise.all([loadTrash(), loadImages(), loadStorages()]);
+    notify(`已恢复 ${data.restored} 张图片`);
+  } catch (error) {
+    notify(error.message, true);
+  }
+}
+function purgeIDs(ids, label = "") {
+  if (!ids.length) return;
+  ask(
+    ids.length === 1 ? "彻底删除这张图片？" : `彻底删除 ${ids.length} 张图片？`,
+    label
+      ? `“${label}”将从存储中真正删除，不可恢复。`
+      : `这 ${ids.length} 张图片将从存储（本地/MinIO/S3/OSS）中真正删除，不可恢复。`,
+    async () => {
+      const data = await api("images/purge", { ids });
+      trashSelectedIds.value = [];
+      if (trashItems.value.length <= ids.length && trashPage.value > 1) {
+        trashPage.value--;
+      }
+      await Promise.all([loadTrash(), loadStorages()]);
+      notify(`已彻底删除 ${data.purged} 张图片`);
+    },
+  );
+}
+function emptyTrashAction() {
+  ask(
+    "清空回收站？",
+    `回收站中的 ${trashCount.value} 张图片将从存储（本地/MinIO/S3/OSS）中真正删除，此操作不可恢复。`,
+    async () => {
+      const data = await api("trash/empty");
+      trashSelectedIds.value = [];
+      trashPage.value = 1;
+      await Promise.all([loadTrash(), loadStorages()]);
+      notify(`已清空回收站，彻底删除 ${data.purged} 张图片`);
+    },
+  );
+}
+function trashExpiryText(deletedAt) {
+  if (!deletedAt) return "";
+  if (trashRetentionDays.value === 0) return "不会自动清空";
+  const expires =
+    new Date(deletedAt).getTime() + trashRetentionDays.value * 86400000;
+  const remaining = Math.ceil((expires - Date.now()) / 86400000);
+  if (remaining <= 0) return "即将自动彻底删除";
+  return `${remaining} 天后自动彻底删除`;
 }
 async function createStorage() {
   storageBusy.value = true;
@@ -692,6 +876,14 @@ onUnmounted(() => {
         >
           <ThemeIcon name="guide" :theme="theme" :size="19" />接入指南<ArrowUpRight :size="14" class="nav-end" />
         </button>
+        <button
+          :class="{ active: section === 'trash' }"
+          @click="changeSection('trash')"
+        >
+          <Trash2 :size="18" />回收站<span v-if="trashCount > 0" class="nav-count">{{
+            trashCount
+          }}</span>
+        </button>
       </nav>
       <div class="sidebar-bottom">
         <div class="theme-switch sidebar-theme-switch" role="radiogroup" aria-label="界面风格">
@@ -923,6 +1115,31 @@ onUnmounted(() => {
               </select>
             </div>
           </div>
+          <div v-if="images.length" class="batch-bar">
+            <label class="batch-select-all">
+              <input
+                type="checkbox"
+                :checked="allPageSelected"
+                @change="toggleSelectAll"
+              />
+              <span>{{
+                selectedIds.length
+                  ? `已选 ${selectedIds.length} 张`
+                  : "全选当前页"
+              }}</span>
+            </label>
+            <div v-if="selectedIds.length" class="batch-actions">
+              <button class="text-button" @click="selectedIds = []">
+                取消选择
+              </button>
+              <button
+                class="secondary batch-danger"
+                @click="batchDeleteSelected"
+              >
+                <Trash2 :size="14" />移入回收站（{{ selectedIds.length }}）
+              </button>
+            </div>
+          </div>
           <div class="library-stage">
             <div class="library-main">
               <div v-if="images.length" class="dense-table-head" aria-hidden="true">
@@ -940,8 +1157,32 @@ onUnmounted(() => {
                   v-for="img in images"
                   :key="img.id"
                   class="image-card"
-                  :class="{ selected: selectedImage?.id === img.id }"
+                  :class="{
+                    selected: selectedImage?.id === img.id,
+                    checked: selectedIds.includes(img.id),
+                  }"
                 >
+                  <div class="card-hover-controls">
+                    <label
+                      class="card-check"
+                      :aria-label="'选择 ' + img.filename"
+                      @click.stop
+                    >
+                      <input
+                        type="checkbox"
+                        :checked="selectedIds.includes(img.id)"
+                        @change="toggleSelect(img.id)"
+                      />
+                    </label>
+                    <button
+                      class="card-delete"
+                      :aria-label="'删除 ' + img.filename"
+                      title="移入回收站"
+                      @click.stop="deleteImage(img)"
+                    >
+                      <Trash2 :size="14" />
+                    </button>
+                  </div>
                   <button
                     class="image-preview checkerboard"
                     :aria-label="'查看 ' + img.filename"
@@ -1070,6 +1311,147 @@ onUnmounted(() => {
                 </tbody>
               </table>
             </aside>
+          </div>
+        </template>
+        <template v-if="section === 'trash'">
+          <div class="page-heading">
+            <div>
+              <span class="eyebrow">RECYCLE BIN</span>
+              <h1>回收站<span class="heading-dot">.</span></h1>
+              <p>
+                删除的图片先移入此处（对外直链暂停访问）；清空或到期后会从存储中真正删除文件，不可恢复。
+              </p>
+            </div>
+            <button
+              class="secondary batch-danger"
+              :disabled="!trashCount"
+              @click="emptyTrashAction"
+            >
+              <Trash2 :size="16" />清空回收站
+            </button>
+          </div>
+          <div class="trash-toolbar">
+            <label class="trash-retention">
+              <span>自动清空周期</span>
+              <select
+                :value="trashRetentionDays"
+                @change="updateTrashRetention($event.target.value)"
+              >
+                <option :value="0">永不自动清空</option>
+                <option :value="1">1 天后</option>
+                <option :value="7">7 天后</option>
+                <option :value="30">30 天后</option>
+                <option :value="90">90 天后</option>
+                <option :value="180">180 天后</option>
+                <option :value="365">365 天后</option>
+              </select>
+            </label>
+            <span class="trash-summary">共 {{ trashTotal }} 张</span>
+          </div>
+          <div v-if="trashItems.length" class="batch-bar">
+            <label class="batch-select-all">
+              <input
+                type="checkbox"
+                :checked="allTrashSelected"
+                @change="toggleTrashSelectAll"
+              />
+              <span>{{
+                trashSelectedIds.length
+                  ? `已选 ${trashSelectedIds.length} 张`
+                  : "全选当前页"
+              }}</span>
+            </label>
+            <div v-if="trashSelectedIds.length" class="batch-actions">
+              <button class="text-button" @click="trashSelectedIds = []">
+                取消选择
+              </button>
+              <button
+                class="secondary"
+                @click="restoreIDs([...trashSelectedIds])"
+              >
+                <RotateCcw :size="14" />恢复（{{ trashSelectedIds.length }}）
+              </button>
+              <button
+                class="secondary batch-danger"
+                @click="purgeIDs([...trashSelectedIds])"
+              >
+                <Trash2 :size="14" />彻底删除（{{ trashSelectedIds.length }}）
+              </button>
+            </div>
+          </div>
+          <div v-if="trashItems.length" class="trash-grid">
+            <article
+              v-for="img in trashItems"
+              :key="img.id"
+              class="trash-card"
+              :class="{ checked: trashSelectedIds.includes(img.id) }"
+            >
+              <div class="trash-preview checkerboard">
+                <label
+                  class="card-check"
+                  :aria-label="'选择 ' + img.filename"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="trashSelectedIds.includes(img.id)"
+                    @change="toggleTrashSelect(img.id)"
+                  />
+                </label>
+                <img
+                  :src="img.thumbnail_url"
+                  :alt="img.filename"
+                  loading="lazy"
+                />
+              </div>
+              <div class="trash-info">
+                <h3 :title="img.filename">{{ img.filename }}</h3>
+                <p>
+                  {{ bytes(img.size) }} · 删除于 {{ date(img.deleted_at) }}
+                </p>
+                <small>{{ trashExpiryText(img.deleted_at) }}</small>
+                <div class="trash-actions">
+                  <button class="secondary" @click="restoreIDs([img.id])">
+                    <RotateCcw :size="13" />恢复
+                  </button>
+                  <button
+                    class="secondary batch-danger"
+                    @click="purgeIDs([img.id], img.filename)"
+                  >
+                    <Trash2 :size="13" />彻底删除
+                  </button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <section v-else-if="!loadingTrash" class="empty-state">
+            <div class="empty-icon">
+              <Trash2 :size="29" :stroke-width="1.3" />
+            </div>
+            <h2>回收站是空的</h2>
+            <p>删除的图片会暂时存放在这里，方便误删后恢复。</p>
+          </section>
+          <div v-if="trashTotal > 24" class="pagination">
+            <span
+              >第 {{ trashPage }} / {{ trashTotalPages }} 页 · 共
+              {{ trashTotal }} 张</span
+            >
+            <div>
+              <button
+                class="icon-button"
+                aria-label="上一页"
+                :disabled="trashPage <= 1"
+                @click="changeTrashPage(trashPage - 1)"
+              >
+                <ChevronLeft :size="18" /></button
+              ><button
+                class="icon-button"
+                aria-label="下一页"
+                :disabled="trashPage >= trashTotalPages"
+                @click="changeTrashPage(trashPage + 1)"
+              >
+                <ChevronRight :size="18" />
+              </button>
+            </div>
           </div>
         </template>
         <template v-if="section === 'storages'">

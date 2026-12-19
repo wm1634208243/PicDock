@@ -97,7 +97,7 @@ func (s *Server) thumbnailPath(id string) string {
 
 func (s *Server) loadImage(ctx context.Context, id string) (cachedImage, error) {
 	var entry cachedImage
-	err := s.db.QueryRow(ctx, "SELECT storage_id,object_key,mime,extension,size,width,height,sha256,created_at FROM images WHERE id=$1 AND state='ready'", id).Scan(&entry.storageID, &entry.key, &entry.mime, &entry.extension, &entry.size, &entry.width, &entry.height, &entry.sha256, &entry.created)
+	err := s.db.QueryRow(ctx, "SELECT storage_id,object_key,mime,extension,size,width,height,sha256,created_at FROM images WHERE id=$1 AND state='ready' AND deleted_at IS NULL", id).Scan(&entry.storageID, &entry.key, &entry.mime, &entry.extension, &entry.size, &entry.width, &entry.height, &entry.sha256, &entry.created)
 	if err == nil {
 		entry.expires = time.Now().Add(imageCacheTTL)
 	}

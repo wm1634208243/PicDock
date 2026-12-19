@@ -44,4 +44,12 @@ CREATE INDEX IF NOT EXISTS images_storage_created_idx ON images(storage_id, crea
 DROP INDEX IF EXISTS images_storage_idx;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE INDEX IF NOT EXISTS images_filename_trgm_idx ON images USING GIN (filename gin_trgm_ops);
+ALTER TABLE images ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS images_deleted_idx ON images(deleted_at DESC, id) WHERE deleted_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS settings (
+ key TEXT PRIMARY KEY,
+ value TEXT NOT NULL
+);
+INSERT INTO settings(key, value) VALUES ('trash_retention_days', '30') ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
