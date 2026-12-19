@@ -796,7 +796,7 @@ onUnmounted(() => {
             </p>
             <button
               v-if="!search && !filterStorage"
-              class="text-button"
+              class="empty-action"
               @click="uploader.click()"
             >
               上传第一张图片 <ArrowUpRight :size="15" />
@@ -968,7 +968,7 @@ onUnmounted(() => {
             </div>
             <h2>创建第一个上传凭证</h2>
             <p>把图坞连接到 PicGo，让上传更顺手。</p>
-            <button class="text-button" @click="showTokenForm = true">
+            <button class="empty-action" @click="showTokenForm = true">
               创建凭证 <ArrowUpRight :size="15" />
             </button>
           </section>
