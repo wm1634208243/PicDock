@@ -99,7 +99,7 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div class="skin-popover-section" style="max-height: 300px; overflow-y: auto">
+      <div class="skin-popover-section" style="max-height: 380px; overflow-y: auto">
         <span class="skin-popover-label">内置皮肤</span>
         <div class="skin-popover-grid" role="radiogroup" aria-label="快捷皮肤选择">
           <button

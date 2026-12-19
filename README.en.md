@@ -4,6 +4,16 @@ English · [简体中文](README.md)
 
 Self-hosted image hosting with browser uploads, direct image URLs, and PicGo integration. Built with Vue 3, Go, and PostgreSQL, with local disk, MinIO, Amazon S3, and Alibaba Cloud OSS storage.
 
+## Screenshots
+
+![PicDock Admin Console · Magazine Skin](docs/screenshots/gallery-magazine.png)
+
+| Photo Dark Skin & Quick Appearance Popover | Non-blocking Docked Theme Studio (Topbar & Glass) |
+| --- | --- |
+| ![Photo skin and appearance popover](docs/screenshots/gallery-photo-popover.png) | ![Docked theme studio drawer](docs/screenshots/skin-studio-drawer.png) |
+| **Public Gallery SPA (Masonry & Album Filter)** | **Integration Guide & In-App Docs (PicGo Plugin Download)** |
+| ![Public gallery SPA](docs/screenshots/public-gallery.png) | ![Integration guide and docs](docs/screenshots/guide-docs.png) |
+
 ## Features
 
 - **Fast uploads**: Full-window drag-and-drop, **`Ctrl+V / Cmd+V` clipboard paste**, concurrent multi-file uploads with progress bars and per-file retries, optional browser-side WebP conversion (GIFs preserved), and optional SHA-256 deduplication (`reuse`).

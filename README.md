@@ -4,6 +4,16 @@
 
 自托管图床，支持网页上传、图片直链和 PicGo。使用 Vue 3、Go 与 PostgreSQL，可将图片保存在本地磁盘、MinIO、Amazon S3 或阿里云 OSS。
 
+## 界面预览
+
+![PicDock 管理后台 · 杂志风皮肤](docs/screenshots/gallery-magazine.png)
+
+| 照片优先（暗色 + 快捷皮肤面板） | 无遮罩停靠主题工坊（实时预览顶栏与毛玻璃） |
+| --- | --- |
+| ![照片优先与快捷皮肤面板](docs/screenshots/gallery-photo-popover.png) | ![无遮罩停靠主题工坊](docs/screenshots/skin-studio-drawer.png) |
+| **公开画廊 SPA（瀑布流 / 相册筛选）** | **接入指南与内嵌文档（直下 PicGo 插件）** |
+| ![公开画廊 SPA](docs/screenshots/public-gallery.png) | ![接入指南与内嵌文档](docs/screenshots/guide-docs.png) |
+
 ## 功能
 
 - **高效上传**：网页全屏拖拽、**`Ctrl+V / Cmd+V` 粘贴上传**、多文件并发上传（含实时进度条与失败重试）、可选浏览器端自动转 WebP（保留 GIF 动图）、SHA-256 秒传去重策略。
