@@ -21,6 +21,7 @@ import {
   downloadSkinTemplate,
   FONT_OPTIONS,
   GALLERY_LAYOUT_OPTIONS,
+  getActiveThemeBlueprint,
   LAYOUT_OPTIONS,
   NAV_STYLE_OPTIONS,
   prefs,
@@ -115,8 +116,11 @@ function buildInitialConfigValues(schema, existing) {
   return out;
 }
 
+const sourceLabel = ref("");
+
 function hydrate(editing) {
   if (editing) {
+    sourceLabel.value = "";
     form.id = editing.id || "";
     form.name = editing.name || "";
     form.description = editing.description || "";
@@ -131,8 +135,9 @@ function hydrate(editing) {
     form.gallery_layout = editing.gallery_layout || "grid";
     form.nav_style = editing.nav_style || "default";
     form.control_shape = editing.control_shape || "default";
+    const baseVars = getActiveThemeBlueprint(editing.mode === "dark" ? "dark" : "soft").variables;
     form.variables = {
-      ...SKIN_PRESETS[editing.mode === "dark" ? 3 : 0].variables,
+      ...baseVars,
       ...(editing.variables || {}),
     };
     form.wallpaper = editing.wallpaper || "";
@@ -143,25 +148,27 @@ function hydrate(editing) {
     form.config_schema = Array.isArray(editing.config_schema) ? editing.config_schema : [];
     form.config_values = buildInitialConfigValues(form.config_schema, editing.config_values);
   } else {
+    const bp = getActiveThemeBlueprint(prefs.theme);
+    sourceLabel.value = bp.sourceName || "";
     form.id = "";
-    form.name = "";
-    form.description = "";
+    form.name = bp.name || "";
+    form.description = bp.description || "";
     form.author = "";
     form.version = "1.0.0";
     form.preview = "";
-    form.mode = "light";
-    form.layout = "sidebar";
-    form.density = "normal";
-    form.font = "sans";
-    form.surface_style = "border";
-    form.gallery_layout = "grid";
-    form.nav_style = "default";
-    form.control_shape = "default";
-    form.variables = { ...SKIN_PRESETS[0].variables };
-    form.wallpaper = "";
-    form.wallpaper_blur = 4;
-    form.wallpaper_opacity = 45;
-    form.custom_css = "";
+    form.mode = bp.mode || "light";
+    form.layout = bp.layout || "sidebar";
+    form.density = bp.density || "normal";
+    form.font = bp.font || "sans";
+    form.surface_style = bp.surface_style || "border";
+    form.gallery_layout = bp.gallery_layout || "grid";
+    form.nav_style = bp.nav_style || "default";
+    form.control_shape = bp.control_shape || "default";
+    form.variables = { ...bp.variables };
+    form.wallpaper = bp.wallpaper || "";
+    form.wallpaper_blur = Number(bp.wallpaper_blur) || 0;
+    form.wallpaper_opacity = bp.wallpaper_opacity !== undefined ? Number(bp.wallpaper_opacity) : 45;
+    form.custom_css = bp.custom_css || "";
     form.config_schema = [];
     form.config_values = {};
   }
@@ -288,6 +295,10 @@ async function saveStudio() {
       config_values: form.config_values,
     });
     emit("saved", saved);
+    setPref("layoutOverride", false);
+    setPref("galleryLayout", "");
+    setPref("navStyle", "");
+    setPref("controlShape", "");
     setPref("theme", saved.id);
     emit("notify", `皮肤「${saved.name}」已保存并启用`);
     emit("close");
@@ -429,7 +440,7 @@ async function installImport() {
       aria-label="自定义皮肤工坊"
     >
       <div class="modal-head">
-        <h2>{{ editing ? `编辑主题：${editing.name}` : "自定义主题与皮肤包" }}</h2>
+        <h2>{{ editing ? `编辑主题：${editing.name}` : (sourceLabel ? `基于「${sourceLabel}」自定义` : "自定义主题与皮肤包") }}</h2>
         <div class="skin-drawer-tools">
           <button
             type="button"

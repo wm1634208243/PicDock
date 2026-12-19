@@ -68,9 +68,13 @@ function goSettings() {
   emit("open-settings");
 }
 
+const activeCustomSkin = computed(() =>
+  customSkins.value.find((s) => s.id === prefs.theme) || null,
+);
+
 function openStudio(tab = "studio") {
   close();
-  emit("open-studio", null, tab);
+  emit("open-studio", activeCustomSkin.value, tab);
 }
 
 onMounted(() => {

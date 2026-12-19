@@ -530,6 +530,26 @@ describe("PicDock admin UI", () => {
     expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
     expect(window.localStorage.getItem("picdock-gallery-layout")).toBeNull();
     expect(window.localStorage.getItem("picdock-layout-override")).toBeNull();
+
+    // Clicking Studio from SkinPopover while on an imported custom theme edits it directly
+    await popover.findAll("button").find((b) => b.text().includes("自定义 / 导入皮肤")).trigger("click");
+    const editStudio = wrapper.get("[aria-label='自定义皮肤工坊']");
+    expect(editStudio.text()).toContain("编辑主题：极光快切");
+    await editStudio.get("button[aria-label='关闭皮肤工坊']").trigger("click");
+
+    // Switching back to built-in magazine + sidebar and opening Studio remixes it instead of blue preset 0
+    await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
+    const pop2 = wrapper.get("[aria-label='皮肤与外观']");
+    await pop2.findAll("[aria-label='快捷皮肤选择'] button")[0].trigger("click");
+    await pop2.findAll("[aria-label='快捷导航布局'] button")[0].trigger("click");
+    await pop2.findAll("button").find((b) => b.text().includes("自定义 / 导入皮肤")).trigger("click");
+    const remixStudio = wrapper.get("[aria-label='自定义皮肤工坊']");
+    expect(remixStudio.text()).toContain("基于「杂志风」自定义");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
+    expect(document.documentElement.getAttribute("data-font")).toBe("serif");
+    expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("editorial");
+    expect(document.documentElement.getAttribute("data-control-shape")).toBe("sharp");
+    expect(document.getElementById("picdock-custom-skin-style").textContent).toContain("#f3efe6");
     wrapper.unmount();
   });
 
