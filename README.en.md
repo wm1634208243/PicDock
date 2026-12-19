@@ -11,6 +11,7 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 - Multiple storage instances, default storage selection, connectivity tests, and per-upload storage selection.
 - A bundled PicGo plugin for the desktop app and PicGo Core.
 - Administrator login, session cookies, in-app password changes, upload-only tokens, and token revocation.
+- Five switchable admin UI themes (`magazine`, `soft`, `dark`, `dense`, `photo`; labels in the UI: magazine style, light product, dark workspace, compact admin, photo-first). The choice is stored in browser `localStorage` under `picdock-admin-theme`.
 - PostgreSQL metadata, AES-256-GCM encryption for storage credentials, and SHA-256 hashing for upload tokens.
 - Docker Compose deployment with relative bind mounts for persistent data.
 
@@ -35,6 +36,8 @@ Edit `.env` and fill in the required settings below. Run the password generation
 | `ADMIN_PASSWORD`    | Initial administrator password, 12–72 bytes, generate with `openssl rand -hex 24` |
 | `ENCRYPTION_KEY`    | Run `openssl rand -base64 32` and save the entire output line                     |
 | `POSTGRES_PASSWORD` | Generate a separate password with `openssl rand -hex 24`                          |
+| `APP_PORT`          | Host port published by Compose, defaults to `8080`, maps to container port 8080   |
+| `MAX_UPLOAD_MB`     | Per-image upload size limit in MB, defaults to `20`, valid range 1–512            |
 
 `POSTGRES_USER` and `POSTGRES_DB` both default to `picdock`. Compose uses a database connection URL. A hexadecimal password generated above works directly. If a custom password contains URL-reserved characters, percent-encode the password in the connection URL.
 
@@ -176,7 +179,15 @@ curl -X POST 'https://img.example.com/api/upload' \
 }
 ```
 
-Upload tokens grant upload access. Management APIs authenticate with an administrator session cookie. Management requests use POST and JSON bodies. Public image URLs support GET and HEAD.
+Upload tokens grant upload access. Management APIs authenticate with an administrator session cookie. Management requests use POST and JSON bodies.
+
+Public routes support GET and HEAD without authentication.
+
+| Route           | Purpose                                                         |
+| --------------- | --------------------------------------------------------------- |
+| `/healthz`      | Health check; returns 200 when the service is up                |
+| `/i/{file}`     | Full image URL; `{file}` is `<uuid>.<extension>`                |
+| `/t/{file}`     | Gallery thumbnail; same filename format as the full image route |
 
 | Endpoint                | Request body                                 | Purpose                                                     |
 | ----------------------- | -------------------------------------------- | ----------------------------------------------------------- |
