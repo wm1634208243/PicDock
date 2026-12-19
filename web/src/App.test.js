@@ -259,22 +259,15 @@ describe("admin UI", () => {
     wrapper.unmount();
   });
 
-  test("uses a matching icon set for each admin theme", async () => {
+  test("uses stacked photo icons for each admin theme", async () => {
     mockApi(signedInHandlers());
-    const expected = {
-      magazine: "line",
-      soft: "filled",
-      dark: "bright",
-      dense: "dense",
-      photo: "bright",
-    };
-    for (const [theme, set] of Object.entries(expected)) {
+    for (const theme of ["magazine", "soft", "dark", "dense", "photo"]) {
       window.localStorage.setItem("picdock-admin-theme", theme);
       const wrapper = await mountApp();
       expect(document.documentElement.dataset.theme).toBe(theme);
       const icons = wrapper.findAll("[data-icon-set]");
       expect(icons.length).toBeGreaterThan(8);
-      expect(icons.every((icon) => icon.attributes("data-icon-set") === set)).toBe(
+      expect(icons.every((icon) => icon.attributes("data-icon-set") === "stack")).toBe(
         true,
       );
       for (const name of [
@@ -288,8 +281,14 @@ describe("admin UI", () => {
         "search",
         "style",
       ]) {
-        expect(wrapper.find(`[data-icon="${name}"]`).exists()).toBe(true);
+        const icon = wrapper.get(`[data-icon="${name}"]`);
+        expect(icon.findAll(".stack-back").length).toBe(1);
+        expect(icon.findAll(".stack-front").length).toBe(1);
+        expect(icon.find(".stack-mark").exists()).toBe(true);
       }
+      const logo = wrapper.get('[data-icon="logo"]');
+      expect(logo.html()).not.toContain("M12 5.6v14.2");
+      expect(logo.find("circle").exists()).toBe(true);
       wrapper.unmount();
     }
   });

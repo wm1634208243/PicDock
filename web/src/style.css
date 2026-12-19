@@ -199,28 +199,54 @@ svg {
   margin: 0 5px 0 7px;
   color: var(--muted);
 }
-html[data-theme="magazine"] .theme-icon-line {
-  stroke-width: 1.15;
+.theme-icon-stack {
+  --icon-back: #c26f58;
+  --icon-front: #fff8f2;
+  --icon-ink: #2c2622;
+  overflow: visible;
 }
-html[data-theme="dark"] .theme-icon-bright,
-html[data-theme="photo"] .theme-icon-bright {
-  color: inherit;
+.theme-icon-stack .stack-back {
+  fill: var(--icon-back);
+  stroke: none;
+}
+.theme-icon-stack .stack-front {
+  fill: var(--icon-front);
+  stroke: var(--icon-ink);
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+}
+.theme-icon-stack .stack-mark {
+  fill: none;
+  stroke: var(--icon-ink);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.theme-icon-stack .stack-mark .solid {
+  fill: var(--icon-ink);
+  stroke: none;
+}
+html[data-theme="dark"] .theme-icon-stack,
+html[data-theme="photo"] .theme-icon-stack {
+  --icon-back: #d48470;
+  --icon-front: #f4ece4;
+  --icon-ink: #221c19;
 }
 html[data-theme="dense"] .theme-icon {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
 }
 html[data-theme="dense"] .brand .theme-icon,
 html[data-theme="dense"] .login-brand .theme-icon {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 html[data-theme="dense"] .upload-mark .theme-icon,
 html[data-theme="dense"] .empty-icon .theme-icon,
 html[data-theme="dense"] .guide-icon .theme-icon,
 html[data-theme="dense"] .storage-type-icon .theme-icon {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
 }
 .theme-switch {
   display: inline-flex;
@@ -1348,8 +1374,8 @@ html[data-theme="magazine"] .brand {
 html[data-theme="magazine"] .login-brand svg,
 html[data-theme="magazine"] .brand svg {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
 }
 html[data-theme="magazine"] .brand-dot,
 html[data-theme="magazine"] .heading-dot {
@@ -1573,12 +1599,8 @@ html[data-theme="soft"] .login-brand {
 }
 html[data-theme="soft"] .brand svg,
 html[data-theme="soft"] .login-brand svg {
-  color: #fff;
-  background: linear-gradient(135deg, #8b7cff, #f0a15a);
-  border-radius: 12px;
-  padding: 6px;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
 }
 html[data-theme="soft"] .workspace {
   background: #f6f2ff;
