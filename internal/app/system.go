@@ -256,12 +256,32 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 		}
 		rows.Close()
 	}
+	skins := []map[string]any{}
+	if rows, err := s.db.Query(ctx, "SELECT id, name, description, mode, payload, created_at, updated_at FROM skins ORDER BY created_at"); err == nil {
+		for rows.Next() {
+			var id, name, desc, mode string
+			var raw []byte
+			var created, updated time.Time
+			if rows.Scan(&id, &name, &desc, &mode, &raw, &created, &updated) == nil {
+				var p skinPayload
+				_ = json.Unmarshal(raw, &p)
+				skins = append(skins, map[string]any{
+					"id": id, "name": name, "description": desc, "mode": mode,
+					"variables": p.Variables, "wallpaper": p.Wallpaper,
+					"wallpaper_blur": p.WallpaperBlur, "wallpaper_opacity": p.WallpaperOpacity,
+					"custom_css": p.CustomCSS, "created_at": created, "updated_at": updated,
+				})
+			}
+		}
+		rows.Close()
+	}
 	payload := map[string]any{
 		"exported_at": time.Now().UTC(),
 		"version":     AppVersion,
 		"settings":    settings,
 		"storages":    storages,
 		"albums":      albums,
+		"skins":       skins,
 		"images":      images,
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

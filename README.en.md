@@ -12,7 +12,7 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 - **Recycle bin**: Deleting moves images to the recycle bin (public `/i/` and `/t/` return 404 immediately, private cached thumbnails for admins). Supports configurable auto-purge days (`0` to disable, or `1–365`), restore, batch physical purge, and empty trash.
 - **Multi-storage**: Local disk, MinIO, Amazon S3 / S3-compatible services, and Alibaba Cloud OSS. Edit endpoint/public URL/credentials (leave blank to keep saved keys), test connections before saving, copy Storage IDs, view active/trash byte stats, and **migrate images across storages**.
 - **Tokens & PicGo**: Upload tokens support optional default storage binding and expiration. Bundled PicGo plugin for desktop and Core.
-- **Five skins + system mode**: Preserves all five original skins (`magazine`, `soft`, `dark`, `dense`, `photo`) plus `system`, fully decoupled from layout structure so switching skins never breaks tables or controls. Quick switcher in the top bar and visual swatch cards in Settings.
+- **Five skins + custom skin-pack plugins**: Preserves all five original skins (`magazine`, `soft`, `dark`, `dense`, `photo`) plus `system`, accessible from the top-right appearance popover along with view mode, zoom, and fit controls. Includes a **visual skin studio** (colors, border radius, gallery/URL wallpaper with blur & tint, safe custom CSS) and **JSON skin-pack import/export** (`.picdock-skin.json`) persisted in PostgreSQL.
 - **Security & deployment**: PostgreSQL metadata, AES-256-GCM encrypted storage credentials, SHA-256 hashed upload tokens, proxy-aware login rate limiting, Docker Compose deployment, and optional prebuilt GHCR images.
 
 This release targets single-administrator deployments. Supported formats are JPEG, PNG, GIF, and WebP. The default upload limit is 20 MB per image, configurable from 1 to 512 MB. Upload validation checks the image format and dimensions, with a 100-megapixel limit.
@@ -221,6 +221,9 @@ Public routes support GET and HEAD without authentication.
 | `/api/tokens/create`        | `{"name":"PicGo","storage_id":"","expires_days":0}`                                                 | Create a token and return its plaintext once                |
 | `/api/tokens/revoke`        | `{"id":"..."}`                                                                                      | Revoke an upload token                                      |
 | `/api/settings`             | `{"trash_retention_days":30,"dedupe_mode":"off","hotlink_allowlist":"","custom_copy_template":"..."}` | Get or update server policies                               |
+| `/api/skins/list`           | `{}`                                                                                                | List installed custom skins / skin packs                    |
+| `/api/skins/save`           | `{"id":"","name":"Sea Salt","mode":"light","variables":{...},"wallpaper":"","custom_css":""}`       | Create/update a custom skin or install a JSON skin pack     |
+| `/api/skins/delete`         | `{"id":"..."}`                                                                                      | Delete a custom skin                                        |
 | `/api/system/info`          | `{}`                                                                                                | Diagnostics: version, usage, disk free space, last cleanup  |
 | `/api/system/export`        | GET                                                                                                 | Download JSON metadata backup (no secrets or token hashes)  |
 

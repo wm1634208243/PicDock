@@ -13,6 +13,13 @@
             localStorage.getItem("picdock-theme") ||
             localStorage.getItem("picdock-admin-theme") ||
             "magazine";
+          var allowed = {
+            magazine: "#f3efe6",
+            soft: "#efeaf8",
+            dark: "#0c0c0c",
+            dense: "#f4f6f8",
+            photo: "#101010",
+          };
           var resolved = mode;
           if (mode === "system") {
             resolved =
@@ -21,17 +28,25 @@
                 ? "dark"
                 : "soft";
           }
-          var allowed = {
-            magazine: "#f3efe6",
-            soft: "#efeaf8",
-            dark: "#0c0c0c",
-            dense: "#f4f6f8",
-            photo: "#101010",
-          };
-          if (!allowed[resolved]) resolved = "magazine";
-          document.documentElement.setAttribute("data-theme", resolved);
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", allowed[resolved]);
+          if (allowed[resolved]) {
+            document.documentElement.setAttribute("data-theme", resolved);
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute("content", allowed[resolved]);
+          } else {
+            var cachedRaw = localStorage.getItem("picdock-active-custom-skin");
+            if (cachedRaw) {
+              var skin = JSON.parse(cachedRaw);
+              if (skin && skin.id === mode) {
+                var baseMode = skin.mode === "dark" ? "dark" : "soft";
+                document.documentElement.setAttribute("data-theme", baseMode);
+                document.documentElement.setAttribute("data-skin-custom", skin.id);
+                if (skin.variables && skin.variables["--bg"]) {
+                  var m = document.querySelector('meta[name="theme-color"]');
+                  if (m) m.setAttribute("content", skin.variables["--bg"]);
+                }
+              }
+            }
+          }
         } catch (e) {}
       })();
     </script>

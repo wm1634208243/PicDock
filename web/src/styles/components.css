@@ -1231,6 +1231,106 @@ html[data-theme="dense"] .stat-card {
   padding: 10px 14px;
 }
 
+/* Custom skin wallpaper layer */
+.skin-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  display: none;
+  background-image: var(--skin-wallpaper-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--skin-wallpaper-blur, 0px));
+  transform: scale(1.04);
+}
+
+.skin-wallpaper::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: var(--skin-wallpaper-tint, transparent);
+}
+
+html[data-has-wallpaper="true"] .skin-wallpaper {
+  display: block;
+}
+
+html[data-has-wallpaper="true"] body {
+  background: transparent;
+}
+
+html[data-has-wallpaper="true"] .card,
+html[data-has-wallpaper="true"] .sidebar,
+html[data-has-wallpaper="true"] .topbar,
+html[data-has-wallpaper="true"] .image-card,
+html[data-has-wallpaper="true"] .upload-panel {
+  backdrop-filter: blur(12px);
+}
+
+.color-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.color-chip input[type="color"] {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wallpaper-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.wallpaper-thumb {
+  width: 68px;
+  height: 46px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+}
+
+.wallpaper-thumb:hover {
+  border-color: var(--accent);
+}
+
+.wallpaper-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.btn.is-picked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 @media (hover: none) {
   .card-overlay-top {
     opacity: 1;

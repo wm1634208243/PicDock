@@ -90,6 +90,7 @@ function signedInHandlers(overrides = {}) {
     "storages/list": () => success([sampleStorage]),
     "albums/list": () => success([sampleAlbum]),
     "tokens/list": () => success([]),
+    "skins/list": () => success([]),
     settings: () =>
       success({
         trash_retention_days: 30,
@@ -337,6 +338,47 @@ describe("PicDock admin UI", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flushPromises();
     expect(wrapper.find("[aria-label='皮肤与外观']").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  test("displays installed custom skins and imports a JSON skin pack", async () => {
+    const installed = [
+      {
+        id: "sea-salt",
+        name: "海盐蓝",
+        description: "蓝白",
+        mode: "light",
+        variables: { "--bg": "#eff6ff", "--accent": "#0284c7" },
+      },
+    ];
+    mockApi(
+      signedInHandlers({
+        "skins/list": () => success(installed),
+        "skins/save": (body) => {
+          installed.push({ ...body, id: body.id || "my-pack" });
+          return success({ ...body, id: body.id || "my-pack" });
+        },
+      }),
+    );
+    const wrapper = await mountApp();
+    await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
+    const popover = wrapper.get("[aria-label='皮肤与外观']");
+    expect(popover.text()).toContain("海盐蓝");
+    await popover.findAll("button").find((b) => b.text().includes("自定义 / 导入皮肤")).trigger("click");
+    const studio = wrapper.get("[aria-label='自定义皮肤工坊']");
+    await studio.findAll("button[role='tab']")[1].trigger("click");
+    await studio.get("textarea").setValue(
+      JSON.stringify({
+        id: "my-pack",
+        name: "我的皮肤包",
+        mode: "dark",
+        variables: { "--bg": "#0a0a0a", "--accent": "#22d3ee" },
+      }),
+    );
+    await studio.findAll("button").find((b) => b.text().includes("安装并启用皮肤包")).trigger("click");
+    await flushPromises();
+    expect(document.documentElement.getAttribute("data-skin-custom")).toBe("my-pack");
+    expect(window.localStorage.getItem("picdock-theme")).toBe("my-pack");
     wrapper.unmount();
   });
 });

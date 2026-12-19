@@ -26,8 +26,9 @@ import PasswordModal from "./components/PasswordModal.vue";
 import ConfirmModal from "./components/ConfirmModal.vue";
 import ToastStack from "./components/ToastStack.vue";
 import SkinPopover from "./components/SkinPopover.vue";
+import SkinStudioModal from "./components/SkinStudioModal.vue";
 import { api } from "./lib/api.js";
-import { applyTheme, initTheme, prefs } from "./lib/prefs.js";
+import { applyTheme, initTheme, prefs, setCustomSkins, setPref } from "./lib/prefs.js";
 
 const booting = ref(true);
 const authenticated = ref(false);
@@ -60,6 +61,9 @@ const previewTrashed = ref(false);
 
 const showPasswordModal = ref(false);
 const showSkinPopover = ref(false);
+const showSkinStudio = ref(false);
+const editingSkin = ref(null);
+const skinStudioTab = ref("studio");
 const confirmation = ref(null);
 const confirming = ref(false);
 
@@ -139,6 +143,40 @@ function onImageUpdated(updated) {
   if (previewTrashed.value) trashReloadKey.value++;
 }
 
+function openSkinStudio(skin = null, tab = "studio") {
+  editingSkin.value = skin;
+  skinStudioTab.value = tab;
+  showSkinStudio.value = true;
+}
+
+async function loadSkins() {
+  try {
+    const list = await api("skins/list");
+    setCustomSkins(list);
+  } catch {
+    /* ignore older backend */
+  }
+}
+
+function onSkinSaved() {
+  loadSkins();
+}
+
+function deleteSkin(skin) {
+  ask(
+    "删除这个自定义皮肤？",
+    `将删除「${skin.name}」，如正在使用将自动切回杂志风。`,
+    async () => {
+      await api("skins/delete", { id: skin.id });
+      if (prefs.theme === skin.id) {
+        setPref("theme", "magazine");
+      }
+      await loadSkins();
+      notify("自定义皮肤已删除");
+    },
+  );
+}
+
 async function loadMeta() {
   try {
     const [st, al, tk, cfg] = await Promise.all([
@@ -146,6 +184,7 @@ async function loadMeta() {
       api("albums/list"),
       api("tokens/list"),
       api("settings"),
+      loadSkins(),
     ]);
     storages.value = st;
     albums.value = al;
@@ -272,6 +311,10 @@ function onKeydown(event) {
       previewImage.value = null;
       return;
     }
+    if (showSkinStudio.value) {
+      showSkinStudio.value = false;
+      return;
+    }
     if (showPasswordModal.value) {
       showPasswordModal.value = false;
       return;
@@ -316,6 +359,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <div class="skin-wallpaper" aria-hidden="true"></div>
   <div v-if="booting" class="boot-screen">
     <LoaderCircle :size="22" class="spin" />
     <span>PicDock</span>
@@ -445,6 +489,7 @@ onUnmounted(() => {
           <SkinPopover
             v-model:open="showSkinPopover"
             @open-settings="navigate('settings')"
+            @open-studio="openSkinStudio"
           />
           <button
             type="button"
@@ -526,6 +571,8 @@ onUnmounted(() => {
           :server-settings="serverSettings"
           @settings-updated="(val) => (serverSettings = val)"
           @open-password="showPasswordModal = true"
+          @open-studio="openSkinStudio"
+          @delete-skin="deleteSkin"
           @notify="notify"
         />
       </main>
@@ -557,6 +604,15 @@ onUnmounted(() => {
     @delete="deleteFromModal"
     @restore="restoreFromModal"
     @purge="purgeFromModal"
+    @notify="notify"
+  />
+
+  <SkinStudioModal
+    :open="showSkinStudio"
+    :editing="editingSkin"
+    :initial-tab="skinStudioTab"
+    @close="showSkinStudio = false"
+    @saved="onSkinSaved"
     @notify="notify"
   />
 

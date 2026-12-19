@@ -466,3 +466,66 @@ func TestStorageUpdateMigrateAndTokenBinding(t *testing.T) {
 	}
 	requestJSON(t, client, server.URL, "storages/delete", map[string]any{"id": second["id"]}, cookie, 200)
 }
+
+func TestSkinValidationAndSanitization(t *testing.T) {
+	id, name, _, mode, clean, err := validateSkinInput("Ocean-Blue", "海盐蓝", "测试", "light", skinPayload{
+		Variables: map[string]string{
+			"--bg":        "#eff6ff",
+			"--accent":    "#0284c7",
+			"--not-valid": "red",
+		},
+		Wallpaper:        "/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png",
+		WallpaperBlur:    99,
+		WallpaperOpacity: 40,
+		CustomCSS:        ".brand { letter-spacing: 0.02em; }",
+	})
+	if err != nil {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	if id != "ocean-blue" || name != "海盐蓝" || mode != "light" {
+		t.Fatalf("unexpected metadata: %s %s %s", id, name, mode)
+	}
+	if _, ok := clean.Variables["--not-valid"]; ok {
+		t.Fatal("unknown token should be stripped")
+	}
+	if clean.WallpaperBlur != 24 {
+		t.Fatalf("expected blur clamped to 24, got %d", clean.WallpaperBlur)
+	}
+	if _, _, _, _, _, err := validateSkinInput("magazine", "dup", "", "light", skinPayload{}); err == nil {
+		t.Fatal("reserved skin ID should be rejected")
+	}
+	if _, _, _, _, _, err := validateSkinInput("bad-css", "bad", "", "light", skinPayload{CustomCSS: "@import url('https://evil.test/x.css');"}); err == nil {
+		t.Fatal("unsafe @import CSS should be rejected")
+	}
+	if _, _, _, _, _, err := validateSkinInput("bad-wp", "bad", "", "light", skinPayload{Wallpaper: "javascript:alert(1)"}); err == nil {
+		t.Fatal("javascript wallpaper URL should be rejected")
+	}
+	if _, _, _, _, _, err := validateSkinInput("bad-var", "bad", "", "light", skinPayload{Variables: map[string]string{"--bg": "#fff; color:red"}}); err == nil {
+		t.Fatal("injected CSS variable value should be rejected")
+	}
+}
+
+func TestCustomSkinLifecycle(t *testing.T) {
+	_, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+	saved := requestJSON(t, client, server.URL, "skins/save", map[string]any{
+		"id":          "forest-test",
+		"name":        "森林绿",
+		"description": "护眼皮肤",
+		"mode":        "light",
+		"variables":   map[string]string{"--bg": "#f2f6f2", "--accent": "#2d6a4f"},
+	}, cookie, 200)["data"].(map[string]any)
+	if saved["id"] != "forest-test" {
+		t.Fatalf("unexpected saved skin: %v", saved)
+	}
+	list := requestJSON(t, client, server.URL, "skins/list", map[string]any{}, cookie, 200)["data"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("expected 1 skin, got %d", len(list))
+	}
+	requestJSON(t, client, server.URL, "skins/delete", map[string]string{"id": "forest-test"}, cookie, 200)
+	listAfter := requestJSON(t, client, server.URL, "skins/list", map[string]any{}, cookie, 200)["data"].([]any)
+	if len(listAfter) != 0 {
+		t.Fatalf("expected 0 skins after delete, got %d", len(listAfter))
+	}
+}

@@ -1,14 +1,37 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
-import { Download, KeyRound, LoaderCircle, Save } from "@lucide/vue";
+import {
+  Download,
+  KeyRound,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from "@lucide/vue";
 import { api, formatBytes, formatDate } from "../lib/api.js";
-import { prefs, setPref, THEME_OPTIONS } from "../lib/prefs.js";
+import {
+  customSkins,
+  downloadSkinTemplate,
+  exportSkinJson,
+  prefs,
+  setPref,
+  skinSwatches,
+  THEME_OPTIONS,
+} from "../lib/prefs.js";
 
 const props = defineProps({
   username: { type: String, default: "admin" },
   serverSettings: { type: Object, required: true },
 });
-const emit = defineEmits(["settings-updated", "open-password", "notify"]);
+const emit = defineEmits([
+  "settings-updated",
+  "open-password",
+  "open-studio",
+  "delete-skin",
+  "notify",
+]);
 
 const sysInfo = ref(null);
 const saving = ref(false);
@@ -100,6 +123,82 @@ async function saveServerSettings() {
             <small>{{ opt.desc }}</small>
           </button>
         </div>
+      </div>
+
+      <div class="field" style="padding-top: 12px; border-top: 1px solid var(--border)">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px">
+          <div class="setting-info">
+            <strong>自定义皮肤与皮肤包（插件）</strong>
+            <span>支持可视化调色、上传背景壁纸，或导入/导出 <code>.picdock-skin.json</code> 皮肤包（保存在数据库，多设备同步）。</span>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm" @click="$emit('open-studio', null, 'studio')">
+              <Plus :size="14" />新建皮肤
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" @click="$emit('open-studio', null, 'import')">
+              <Upload :size="14" />导入皮肤包
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" @click="downloadSkinTemplate">
+              <Download :size="14" />开发模板
+            </button>
+          </div>
+        </div>
+        <div v-if="customSkins.length" class="skin-grid" style="margin-top: 10px">
+          <div
+            v-for="skin in customSkins"
+            :key="skin.id"
+            class="skin-card"
+            :class="{ active: prefs.theme === skin.id }"
+          >
+            <div class="skin-swatches" aria-hidden="true">
+              <span v-for="(color, idx) in skinSwatches(skin)" :key="idx" :style="{ background: color }"></span>
+            </div>
+            <strong>{{ skin.name }}</strong>
+            <small>{{ skin.description || (skin.mode === 'dark' ? '深色自定义皮肤' : '浅色自定义皮肤') }}</small>
+            <div style="display: flex; gap: 6px; margin-top: auto; padding-top: 6px; align-items: center">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="setPref('theme', skin.id)"
+              >
+                {{ prefs.theme === skin.id ? "使用中" : "启用" }}
+              </button>
+              <button
+                type="button"
+                class="btn-icon"
+                style="width: 26px; height: 26px"
+                :aria-label="'编辑皮肤 ' + skin.name"
+                title="编辑"
+                @click="$emit('open-studio', skin, 'studio')"
+              >
+                <Pencil :size="13" />
+              </button>
+              <button
+                type="button"
+                class="btn-icon"
+                style="width: 26px; height: 26px"
+                :aria-label="'导出皮肤 ' + skin.name"
+                title="导出皮肤包 JSON"
+                @click="exportSkinJson(skin)"
+              >
+                <Download :size="13" />
+              </button>
+              <button
+                type="button"
+                class="btn-icon danger"
+                style="width: 26px; height: 26px; margin-left: auto"
+                :aria-label="'删除皮肤 ' + skin.name"
+                title="删除"
+                @click="$emit('delete-skin', skin)"
+              >
+                <Trash2 :size="13" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <p v-else class="field-help" style="margin-top: 4px">
+          尚未创建或导入自定义皮肤。点击上方「新建皮肤」可实时调色，或「导入皮肤包」安装 JSON 皮肤。
+        </p>
       </div>
 
       <div class="setting-row">

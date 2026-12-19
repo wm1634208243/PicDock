@@ -5,21 +5,31 @@ import {
   LayoutGrid,
   List,
   Palette,
+  Plus,
   Settings,
   X,
 } from "@lucide/vue";
-import { prefs, setPref, THEME_OPTIONS } from "../lib/prefs.js";
+import {
+  customSkins,
+  prefs,
+  setPref,
+  skinSwatches,
+  THEME_OPTIONS,
+} from "../lib/prefs.js";
 
 const props = defineProps({
   open: { type: Boolean, default: false },
 });
-const emit = defineEmits(["update:open", "open-settings"]);
+const emit = defineEmits(["update:open", "open-settings", "open-studio"]);
 
 const root = ref(null);
 
-const activeLabel = computed(
-  () => THEME_OPTIONS.find((opt) => opt.id === prefs.theme)?.label || "皮肤",
-);
+const activeLabel = computed(() => {
+  const builtin = THEME_OPTIONS.find((opt) => opt.id === prefs.theme);
+  if (builtin) return builtin.label;
+  const custom = customSkins.value.find((s) => s.id === prefs.theme);
+  return custom?.name || "皮肤";
+});
 
 function toggle() {
   emit("update:open", !props.open);
@@ -39,6 +49,11 @@ function onPointerDown(event) {
 function goSettings() {
   close();
   emit("open-settings");
+}
+
+function openStudio(tab = "studio") {
+  close();
+  emit("open-studio", null, tab);
 }
 
 onMounted(() => {
@@ -84,8 +99,8 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div class="skin-popover-section">
-        <span class="skin-popover-label">界面皮肤</span>
+      <div class="skin-popover-section" style="max-height: 300px; overflow-y: auto">
+        <span class="skin-popover-label">内置皮肤</span>
         <div class="skin-popover-grid" role="radiogroup" aria-label="快捷皮肤选择">
           <button
             v-for="opt in THEME_OPTIONS"
@@ -110,6 +125,34 @@ onUnmounted(() => {
             </div>
           </button>
         </div>
+
+        <template v-if="customSkins.length">
+          <span class="skin-popover-label" style="margin-top: 4px">自定义皮肤</span>
+          <div class="skin-popover-grid" role="radiogroup" aria-label="自定义皮肤选择">
+            <button
+              v-for="skin in customSkins"
+              :key="skin.id"
+              type="button"
+              role="radio"
+              class="skin-mini-card"
+              :aria-checked="prefs.theme === skin.id"
+              :class="{ active: prefs.theme === skin.id }"
+              @click="setPref('theme', skin.id)"
+            >
+              <div class="skin-mini-swatches" aria-hidden="true">
+                <span
+                  v-for="(color, idx) in skinSwatches(skin)"
+                  :key="idx"
+                  :style="{ background: color }"
+                ></span>
+              </div>
+              <div class="skin-mini-title">
+                <span class="text-truncate">{{ skin.name }}</span>
+                <Check v-if="prefs.theme === skin.id" :size="12" />
+              </div>
+            </button>
+          </div>
+        </template>
       </div>
 
       <div class="skin-popover-section">
@@ -175,10 +218,12 @@ onUnmounted(() => {
       </div>
 
       <div class="skin-popover-foot">
+        <button type="button" class="btn-link" @click="openStudio('studio')">
+          <Plus :size="13" />自定义 / 导入皮肤
+        </button>
         <button type="button" class="btn-link" @click="goSettings">
           <Settings :size="13" />更多设置
         </button>
-        <span class="muted" style="font-size: 11px">保存在本机浏览器</span>
       </div>
     </section>
   </div>

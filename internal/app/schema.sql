@@ -67,6 +67,16 @@ INSERT INTO settings(key, value) VALUES ('trash_retention_days', '30') ON CONFLI
 INSERT INTO settings(key, value) VALUES ('dedupe_mode', 'off') ON CONFLICT DO NOTHING;
 INSERT INTO settings(key, value) VALUES ('hotlink_allowlist', '') ON CONFLICT DO NOTHING;
 INSERT INTO settings(key, value) VALUES ('custom_copy_template', '![{alt}]({url})') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS skins (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ description TEXT NOT NULL DEFAULT '',
+ mode TEXT NOT NULL CHECK (mode IN ('light','dark')),
+ payload JSONB NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
