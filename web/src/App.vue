@@ -72,6 +72,13 @@ const showTokenForm = ref(false);
 const tokenName = ref("");
 const newToken = ref("");
 const tokenBusy = ref(false);
+const showPasswordForm = ref(false);
+const passwordBusy = ref(false);
+const passwordForm = reactive({
+  current_password: "",
+  new_password: "",
+  confirm_password: "",
+});
 const copied = ref("");
 const confirmation = ref(null);
 const confirming = ref(false);
@@ -126,7 +133,12 @@ async function api(path, body = {}) {
   });
   const result = await response.json();
   if (!response.ok || !result.success) {
-    if (response.status === 401) authenticated.value = false;
+    if (
+      response.status === 401 &&
+      result.error?.code !== "invalid_credentials"
+    ) {
+      authenticated.value = false;
+    }
     throw new Error(result.error?.message || "请求失败，请重试");
   }
   return result.data;
@@ -163,6 +175,10 @@ async function logout() {
     newToken.value = "";
     uploadResults.value = [];
     selectedImage.value = null;
+    showPasswordForm.value = false;
+    passwordForm.current_password = "";
+    passwordForm.new_password = "";
+    passwordForm.confirm_password = "";
   } catch (error) {
     notify(error.message, true);
   }
@@ -385,6 +401,49 @@ async function createToken() {
     tokenBusy.value = false;
   }
 }
+function openPasswordForm() {
+  passwordForm.current_password = "";
+  passwordForm.new_password = "";
+  passwordForm.confirm_password = "";
+  showPasswordForm.value = true;
+  mobileNav.value = false;
+}
+function closePasswordForm() {
+  if (passwordBusy.value) return;
+  showPasswordForm.value = false;
+  passwordForm.current_password = "";
+  passwordForm.new_password = "";
+  passwordForm.confirm_password = "";
+}
+async function changePassword() {
+  if (passwordForm.new_password !== passwordForm.confirm_password) {
+    notify("两次输入的新密码不一致", true);
+    return;
+  }
+  if (
+    passwordForm.new_password.length < 12 ||
+    passwordForm.new_password.length > 72
+  ) {
+    notify("新密码长度需为 12–72 个字符", true);
+    return;
+  }
+  passwordBusy.value = true;
+  try {
+    await api("password", {
+      current_password: passwordForm.current_password,
+      new_password: passwordForm.new_password,
+    });
+    showPasswordForm.value = false;
+    passwordForm.current_password = "";
+    passwordForm.new_password = "";
+    passwordForm.confirm_password = "";
+    notify("密码已更新");
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    passwordBusy.value = false;
+  }
+}
 function revokeToken(token) {
   ask(
     "撤销这个凭证？",
@@ -405,6 +464,7 @@ function escape(event) {
       showTokenForm.value = false;
       newToken.value = "";
     }
+    closePasswordForm();
   }
 }
 onMounted(() => {
@@ -515,6 +575,9 @@ onUnmounted(() => {
           </div>
           <HardDrive :size="17" />
         </div>
+        <button class="password-link" @click="openPasswordForm">
+          <ShieldCheck :size="15" />修改密码
+        </button>
         <button class="account" @click="logout">
           <span class="avatar">A</span>
           <div><strong>管理员</strong><small>退出登录</small></div>
@@ -1212,6 +1275,71 @@ onUnmounted(() => {
         <button class="primary full" :disabled="tokenBusy">
           <LoaderCircle v-if="tokenBusy" :size="16" class="spin" />创建凭证
         </button>
+      </form>
+    </section>
+  </div>
+  <div
+    v-if="showPasswordForm"
+    class="modal-backdrop"
+    @click.self="closePasswordForm"
+  >
+    <section
+      class="modal small-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="修改密码"
+    >
+      <div class="modal-heading">
+        <h2>修改密码</h2>
+        <button
+          class="icon-button"
+          :disabled="passwordBusy"
+          aria-label="关闭修改密码"
+          @click="closePasswordForm"
+        >
+          <X :size="20" />
+        </button>
+      </div>
+      <form class="modal-body" @submit.prevent="changePassword">
+        <label
+          >当前密码<input
+            v-model="passwordForm.current_password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="72"
+        /></label>
+        <label
+          >新密码<input
+            v-model="passwordForm.new_password"
+            type="password"
+            autocomplete="new-password"
+            required
+            minlength="12"
+            maxlength="72"
+        /></label>
+        <label
+          >确认新密码<input
+            v-model="passwordForm.confirm_password"
+            type="password"
+            autocomplete="new-password"
+            required
+            minlength="12"
+            maxlength="72"
+        /></label>
+        <p class="form-help">新密码长度为 12–72 个字符。修改后其他登录会话将失效。</p>
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="secondary"
+            :disabled="passwordBusy"
+            @click="closePasswordForm"
+          >
+            取消</button
+          ><button class="primary" :disabled="passwordBusy">
+            <LoaderCircle v-if="passwordBusy" :size="16" class="spin" />保存新密码
+          </button>
+        </div>
       </form>
     </section>
   </div>

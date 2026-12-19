@@ -10,7 +10,7 @@
 - 一键复制直链及 Markdown，按图片删除文件。
 - 多存储实例、默认上传存储切换、连接测试，以及上传时指定存储。
 - PicGo 本地插件，支持桌面端和 PicGo Core。
-- 管理员登录、会话 Cookie、独立的上传凭证及凭证撤销。
+- 管理员登录、会话 Cookie、登录后修改密码、独立的上传凭证及凭证撤销。
 - PostgreSQL 保存元数据，存储凭证使用 AES-256-GCM 加密，上传凭证使用 SHA-256 摘要保存。
 - Docker Compose 部署，持久化目录通过相对路径挂载。
 
@@ -46,7 +46,7 @@ docker compose logs -f app
 
 打开 `PUBLIC_URL` 对应的网址，使用 `.env` 中的管理员账号登录。默认存储为本地磁盘，上传后即可复制图片直链。
 
-`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。
+`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。登录后可在管理界面修改密码，新密码长度为 12–72 字节。
 
 ## 数据目录
 
@@ -183,6 +183,7 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/login`            | `{"username":"admin","password":"..."}`      | 登录并设置会话 Cookie                   |
 | `/api/logout`           | `{}`                                         | 注销当前会话                            |
 | `/api/session`          | `{}`                                         | 获取会话状态、站点 URL 和上传上限       |
+| `/api/password`         | `{"current_password":"...","new_password":"..."}` | 校验当前密码后更新管理员密码       |
 | `/api/images/list`      | `{"page":1,"search":"","storage_id":""}`     | 查询图片，每页 24 张                    |
 | `/api/images/delete`    | `{"id":"..."}`                               | 删除图片及存储对象，可重复调用          |
 | `/api/storages/list`    | `{}`                                         | 查询存储列表及 ID，密钥字段返回空字符串 |
@@ -248,11 +249,12 @@ go run ./cmd/picdock
 
 数据库服务需先启动，`picdock` 用户和数据库需提前创建。保留并复用开发环境的 `ENCRYPTION_KEY`。
 
-运行 Vite 热更新时设置 `PUBLIC_URL=http://localhost:5173`，Go 服务继续监听 8080，再在另一个终端启动 `npm run dev --prefix web`。从 `http://localhost:5173` 使用网页，Vite 会代理 API 和图片请求。
+运行 Vite 热更新时设置 `PUBLIC_URL=http://localhost:5173`，Go 服务继续监听 8080，再在另一个终端启动 `npm run dev --prefix web`。从 `http://localhost:5173` 使用网页，Vite 会代理 API、原图和缩略图请求。
 
 ```bash
 go vet ./...
 TEST_DATABASE_URL='postgres://picdock:password@localhost:5432/picdock_test?sslmode=disable' go test -race ./...
+npm test --prefix web
 node --test picgo-plugin-picdock/index.test.js
 ```
 

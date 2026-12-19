@@ -137,6 +137,56 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"public_url": s.cfg.PublicURL, "max_upload_mb": s.cfg.MaxUploadBytes / 1024 / 1024})
 }
 
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if len(req.NewPassword) < 12 || len(req.NewPassword) > 72 {
+		return problem(400, "invalid_password", "New password must contain 12–72 bytes")
+	}
+	if req.CurrentPassword == req.NewPassword {
+		return problem(400, "invalid_password", "New password must be different from the current password")
+	}
+	cookie, err := r.Cookie("picdock_session")
+	if err != nil {
+		return problem(401, "unauthorized", "Please sign in")
+	}
+	var username, hash string
+	err = s.db.QueryRow(r.Context(), "SELECT a.username,a.password_hash FROM sessions s JOIN admins a ON a.username=s.username WHERE s.hash=$1 AND s.expires_at>NOW()", tokenHash(cookie.Value)).Scan(&username, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return problem(401, "unauthorized", "Session expired. Please sign in again.")
+	}
+	if err != nil {
+		return err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.CurrentPassword)) != nil {
+		return problem(401, "invalid_credentials", "Invalid username or password")
+	}
+	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(r.Context())
+	if _, err = tx.Exec(r.Context(), "UPDATE admins SET password_hash=$1 WHERE username=$2", string(newHash), username); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(r.Context(), "DELETE FROM sessions WHERE username=$1 AND hash<>$2", username, tokenHash(cookie.Value)); err != nil {
+		return err
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		return err
+	}
+	return respond(w, 200, map[string]bool{"changed": true})
+}
+
 type tokenView struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
