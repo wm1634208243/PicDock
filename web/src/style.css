@@ -2299,13 +2299,13 @@ html[data-theme="photo"] .content-footer {
   display: none;
 }
 html[data-theme="photo"] .upload-panel {
-  position: sticky;
-  top: 58px;
-  z-index: 5;
+  position: relative;
+  top: auto;
+  z-index: 1;
   min-height: 0;
-  margin: 0 12px 8px;
-  padding: 8px 12px;
-  background: #111c;
+  margin: 12px 16px 10px;
+  padding: 10px 14px;
+  background: #141414e0;
   border-color: #333;
   backdrop-filter: blur(10px);
 }
@@ -2315,7 +2315,7 @@ html[data-theme="photo"] .upload-mark {
 }
 html[data-theme="photo"] .content {
   max-width: none;
-  padding: 0;
+  padding: 0 0 16px;
   min-height: 100vh;
 }
 html[data-theme="photo"] .image-grid {
@@ -2347,9 +2347,11 @@ html[data-theme="photo"] .image-card:first-child .image-preview {
 }
 html[data-theme="photo"] .image-info {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
-  padding: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 32px 12px 10px;
+  background: linear-gradient(transparent, #000000cc);
   color: #fff;
   text-shadow: 0 1px 8px #000;
 }
@@ -2382,7 +2384,9 @@ html[data-theme="photo"] .storage-card,
 html[data-theme="photo"] .empty-state,
 html[data-theme="photo"] .table-wrap,
 html[data-theme="photo"] .upload-results,
-html[data-theme="photo"] .info-strip {
+html[data-theme="photo"] .info-strip,
+html[data-theme="photo"] .batch-bar,
+html[data-theme="photo"] .trash-card {
   background: #181818ee;
   border-color: #333;
 }
@@ -2392,7 +2396,11 @@ html[data-theme="photo"] .storage-grid,
 html[data-theme="photo"] .guide-card,
 html[data-theme="photo"] .table-wrap,
 html[data-theme="photo"] .info-strip,
-html[data-theme="photo"] .pagination {
+html[data-theme="photo"] .pagination,
+html[data-theme="photo"] .batch-bar,
+html[data-theme="photo"] .trash-toolbar,
+html[data-theme="photo"] .trash-grid,
+html[data-theme="photo"] .upload-results {
   margin-left: 16px;
   margin-right: 16px;
 }
@@ -2407,10 +2415,11 @@ html[data-theme="photo"] .pagination {
     width: 100%;
     height: auto;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
-    padding: 10px 14px;
-    background: #101010cc;
+    gap: 8px 14px;
+    padding: 10px 16px;
+    background: #101010e0;
     backdrop-filter: blur(12px);
     z-index: 20;
   }
@@ -2423,11 +2432,13 @@ html[data-theme="photo"] .pagination {
   }
   html[data-theme="photo"] .sidebar-theme-switch {
     display: inline-flex;
-    max-width: 46vw;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
   }
   html[data-theme="photo"] .sidebar nav {
     flex-direction: row;
-    gap: 8px;
+    gap: 6px;
   }
   html[data-theme="photo"] .sidebar nav button {
     width: auto;
@@ -2435,6 +2446,7 @@ html[data-theme="photo"] .pagination {
     background: #ffffff14;
     color: #f5f5f5;
     font-size: 12px;
+    white-space: nowrap;
   }
   html[data-theme="photo"] .sidebar nav button.active {
     background: #fff;
