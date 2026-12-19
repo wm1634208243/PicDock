@@ -32,7 +32,7 @@ module.exports = (ctx) => {
     const settings = context.getConfig("picBed.picdock") || {};
     if (!settings.serverUrl || !settings.token)
       throw new Error(
-        "Configure the picDock server URL and upload token first.",
+        "Configure the PicDock server URL and upload token first.",
       );
     const server = new URL(settings.serverUrl);
     if (
@@ -67,10 +67,10 @@ module.exports = (ctx) => {
       const result =
         typeof response === "string" ? JSON.parse(response) : response;
       if (!result.success || !result.data?.url)
-        throw new Error(result.error?.message || "picDock upload failed.");
+        throw new Error(result.error?.message || "PicDock upload failed.");
       const imageUrl = new URL(result.data.url);
       if (!["https:", "http:"].includes(imageUrl.protocol))
-        throw new Error("picDock returned an invalid image URL.");
+        throw new Error("PicDock returned an invalid image URL.");
       image.imgUrl = imageUrl.href;
       image.picdockId = result.data.id;
       delete image.buffer;
@@ -82,7 +82,7 @@ module.exports = (ctx) => {
   return {
     register() {
       ctx.helper.uploader.register("picdock", {
-        name: "picDock",
+        name: "PicDock",
         handle,
         config,
       });

@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/wm1634208243/picDock/internal/storage"
+	"github.com/wm1634208243/PicDock/internal/storage"
 )
 
 type storageRecord struct {
@@ -178,7 +178,7 @@ func (s *Server) testStorage(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	key := ".picdock-check/" + uuid.NewString()
-	data := []byte("picDock storage check")
+	data := []byte("PicDock storage check")
 	if err = b.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "text/plain"); err != nil {
 		return problem(502, "storage_write_failed", "Storage write failed. Check endpoint, bucket and credentials.")
 	}
