@@ -162,6 +162,7 @@ const fields = [
     key: "public_url",
     label: "公开访问域名（可选）",
     placeholder: "https://cdn.example.com",
+    help: "留空则由服务端代理读取，适合私有 Bucket（会消耗服务器带宽）；填写后 /i/{file} 会直接重定向到该域名，应指向 Bucket 根路径且目标文件需允许公开读取。",
   },
 ];
 
@@ -1358,7 +1359,9 @@ onUnmounted(() => {
                 ['bucket', 'access_key', 'secret_key'].includes(field.key) ||
                 (field.key === 'endpoint' && storageForm.kind !== 's3')
               "
-              autocomplete="off" /></label
+              autocomplete="off" /><span v-if="field.help" class="form-help">{{
+              field.help
+            }}</span></label
           ><label v-if="storageForm.kind === 's3'" class="checkbox-label"
             ><input
               v-model="storageForm.config.path_style"
@@ -1366,8 +1369,7 @@ onUnmounted(() => {
             />使用 Path-style 访问</label
           >
           <p class="form-help">
-            Bucket 需要提前创建。公开域名应指向 Bucket 根路径，留空时由 PicDock
-            读取私有存储并返回图片。
+            Bucket 需要提前创建，保存后建议先运行「测试连接」。
           </p></template
         >
         <p v-else class="form-help">
