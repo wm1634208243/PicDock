@@ -470,6 +470,9 @@ func TestStorageUpdateMigrateAndTokenBinding(t *testing.T) {
 
 func TestSkinValidationAndSanitization(t *testing.T) {
 	id, name, _, mode, clean, err := validateSkinInput("Ocean-Blue", "海盐蓝", "测试", "light", skinPayload{
+		GalleryLayout: "mosaic",
+		NavStyle:      "floating",
+		ControlShape:  "pill",
 		Variables: map[string]string{
 			"--bg":        "#eff6ff",
 			"--accent":    "#0284c7",
@@ -485,6 +488,16 @@ func TestSkinValidationAndSanitization(t *testing.T) {
 	}
 	if id != "ocean-blue" || name != "海盐蓝" || mode != "light" {
 		t.Fatalf("unexpected metadata: %s %s %s", id, name, mode)
+	}
+	if clean.GalleryLayout != "mosaic" || clean.NavStyle != "floating" || clean.ControlShape != "pill" {
+		t.Fatalf("unexpected structural fields: gallery=%s nav=%s shape=%s", clean.GalleryLayout, clean.NavStyle, clean.ControlShape)
+	}
+	if _, _, _, _, fallbackClean, err := validateSkinInput("fallback-struct", "默认", "", "light", skinPayload{
+		GalleryLayout: "invalid-grid",
+		NavStyle:      "invalid-nav",
+		ControlShape:  "invalid-shape",
+	}); err != nil || fallbackClean.GalleryLayout != "grid" || fallbackClean.NavStyle != "default" || fallbackClean.ControlShape != "default" {
+		t.Fatalf("invalid structural values should normalize to defaults, got err=%v clean=%+v", err, fallbackClean)
 	}
 	if _, ok := clean.Variables["--not-valid"]; ok {
 		t.Fatal("unknown token should be stripped")
@@ -555,19 +568,22 @@ func TestThemeZipParsingAndSecurity(t *testing.T) {
 	minVal := float64(0)
 	maxVal := float64(24)
 	manifest, _ := json.Marshal(themeManifest{
-		Schema:       "picdock-theme/v2",
-		Short:        "aurora-glass",
-		Name:         "毛玻璃顶栏",
-		Description:  "测试主题包",
-		Author:       "tester",
-		Version:      "1.0.0",
-		Mode:         "light",
-		Layout:       "topbar",
-		Density:      "spacious",
-		Font:         "serif",
-		SurfaceStyle: "glass",
-		Wallpaper:    "wallpaper.png",
-		Variables:    map[string]string{"--accent": "#6366f1"},
+		Schema:        "picdock-theme/v2",
+		Short:         "aurora-glass",
+		Name:          "毛玻璃顶栏",
+		Description:   "测试主题包",
+		Author:        "tester",
+		Version:       "1.0.0",
+		Mode:          "light",
+		Layout:        "topbar",
+		Density:       "spacious",
+		Font:          "serif",
+		SurfaceStyle:  "glass",
+		GalleryLayout: "mosaic",
+		NavStyle:      "floating",
+		ControlShape:  "pill",
+		Wallpaper:     "wallpaper.png",
+		Variables:     map[string]string{"--accent": "#6366f1"},
 		ConfigSchema: []skinConfigField{
 			{Key: "radius", Label: "圆角", Type: "range", CSSVar: "--radius", Unit: "px", Min: &minVal, Max: &maxVal, Default: 12},
 		},
@@ -585,6 +601,9 @@ func TestThemeZipParsingAndSecurity(t *testing.T) {
 	}
 	if pack.id != "aurora-glass" || pack.payload.Layout != "topbar" || pack.payload.SurfaceStyle != "glass" {
 		t.Fatalf("unexpected parsed pack metadata: %+v", pack.payload)
+	}
+	if pack.payload.GalleryLayout != "mosaic" || pack.payload.NavStyle != "floating" || pack.payload.ControlShape != "pill" {
+		t.Fatalf("unexpected parsed structural metadata: %+v", pack.payload)
 	}
 	if pack.payload.Preview != "/theme-assets/aurora-glass/preview.png" {
 		t.Fatalf("expected auto-detected preview URL, got %s", pack.payload.Preview)

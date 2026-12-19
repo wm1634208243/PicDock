@@ -39,7 +39,10 @@ var (
 	allowedSkinLayouts   = map[string]bool{"sidebar": true, "topbar": true}
 	allowedSkinDensities = map[string]bool{"compact": true, "normal": true, "spacious": true}
 	allowedSkinFonts     = map[string]bool{"sans": true, "serif": true, "mono": true}
-	allowedSkinSurfaces  = map[string]bool{"border": true, "flat": true, "shadow": true, "glass": true}
+	allowedSkinSurfaces    = map[string]bool{"border": true, "flat": true, "shadow": true, "glass": true}
+	allowedGalleryLayouts  = map[string]bool{"grid": true, "editorial": true, "hero": true, "mosaic": true, "rows": true}
+	allowedNavStyles       = map[string]bool{"default": true, "floating": true, "slim": true, "editorial": true}
+	allowedControlShapes   = map[string]bool{"default": true, "sharp": true, "compact": true, "rounded": true, "pill": true}
 	allowedAssetExts     = map[string]string{
 		".json":  "application/json; charset=utf-8",
 		".css":   "text/css; charset=utf-8",
@@ -103,6 +106,9 @@ type skinPayload struct {
 	Density          string            `json:"density,omitempty"`
 	Font             string            `json:"font,omitempty"`
 	SurfaceStyle     string            `json:"surface_style,omitempty"`
+	GalleryLayout    string            `json:"gallery_layout,omitempty"`
+	NavStyle         string            `json:"nav_style,omitempty"`
+	ControlShape     string            `json:"control_shape,omitempty"`
 	Variables        map[string]string `json:"variables"`
 	Wallpaper        string            `json:"wallpaper"`
 	WallpaperBlur    int               `json:"wallpaper_blur"`
@@ -126,6 +132,9 @@ type skinView struct {
 	Density          string            `json:"density"`
 	Font             string            `json:"font"`
 	SurfaceStyle     string            `json:"surface_style"`
+	GalleryLayout    string            `json:"gallery_layout"`
+	NavStyle         string            `json:"nav_style"`
+	ControlShape     string            `json:"control_shape"`
 	Variables        map[string]string `json:"variables"`
 	Wallpaper        string            `json:"wallpaper"`
 	WallpaperBlur    int               `json:"wallpaper_blur"`
@@ -152,6 +161,9 @@ type themeManifest struct {
 	Density          string            `json:"density"`
 	Font             string            `json:"font"`
 	SurfaceStyle     string            `json:"surface_style"`
+	GalleryLayout    string            `json:"gallery_layout"`
+	NavStyle         string            `json:"nav_style"`
+	ControlShape     string            `json:"control_shape"`
 	CSSFile          string            `json:"css_file"`
 	Variables        map[string]string `json:"variables"`
 	Wallpaper        string            `json:"wallpaper"`
@@ -430,6 +442,18 @@ func validateSkinInput(id, name, desc, mode string, payload skinPayload) (string
 	if !allowedSkinSurfaces[surfaceStyle] {
 		surfaceStyle = "border"
 	}
+	galleryLayout := strings.ToLower(strings.TrimSpace(payload.GalleryLayout))
+	if !allowedGalleryLayouts[galleryLayout] {
+		galleryLayout = "grid"
+	}
+	navStyle := strings.ToLower(strings.TrimSpace(payload.NavStyle))
+	if !allowedNavStyles[navStyle] {
+		navStyle = "default"
+	}
+	controlShape := strings.ToLower(strings.TrimSpace(payload.ControlShape))
+	if !allowedControlShapes[controlShape] {
+		controlShape = "default"
+	}
 	cleanVars := map[string]string{}
 	for k, v := range payload.Variables {
 		key := strings.TrimSpace(k)
@@ -479,6 +503,9 @@ func validateSkinInput(id, name, desc, mode string, payload skinPayload) (string
 		Density:          density,
 		Font:             font,
 		SurfaceStyle:     surfaceStyle,
+		GalleryLayout:    galleryLayout,
+		NavStyle:         navStyle,
+		ControlShape:     controlShape,
 		Variables:        cleanVars,
 		Wallpaper:        wp,
 		WallpaperBlur:    blur,
@@ -511,6 +538,18 @@ func payloadToSkinView(id, name, desc, mode string, p skinPayload, created, upda
 	if !allowedSkinSurfaces[surfaceStyle] {
 		surfaceStyle = "border"
 	}
+	galleryLayout := p.GalleryLayout
+	if !allowedGalleryLayouts[galleryLayout] {
+		galleryLayout = "grid"
+	}
+	navStyle := p.NavStyle
+	if !allowedNavStyles[navStyle] {
+		navStyle = "default"
+	}
+	controlShape := p.ControlShape
+	if !allowedControlShapes[controlShape] {
+		controlShape = "default"
+	}
 	return skinView{
 		ID:               id,
 		Name:             name,
@@ -523,6 +562,9 @@ func payloadToSkinView(id, name, desc, mode string, p skinPayload, created, upda
 		Density:          density,
 		Font:             font,
 		SurfaceStyle:     surfaceStyle,
+		GalleryLayout:    galleryLayout,
+		NavStyle:         navStyle,
+		ControlShape:     controlShape,
 		Variables:        p.Variables,
 		Wallpaper:        p.Wallpaper,
 		WallpaperBlur:    p.WallpaperBlur,
@@ -599,6 +641,9 @@ func (s *Server) saveSkin(w http.ResponseWriter, r *http.Request) error {
 		Density          string            `json:"density"`
 		Font             string            `json:"font"`
 		SurfaceStyle     string            `json:"surface_style"`
+		GalleryLayout    string            `json:"gallery_layout"`
+		NavStyle         string            `json:"nav_style"`
+		ControlShape     string            `json:"control_shape"`
 		Variables        map[string]string `json:"variables"`
 		Wallpaper        string            `json:"wallpaper"`
 		WallpaperBlur    int               `json:"wallpaper_blur"`
@@ -637,6 +682,9 @@ func (s *Server) saveSkin(w http.ResponseWriter, r *http.Request) error {
 		Density:          req.Density,
 		Font:             req.Font,
 		SurfaceStyle:     req.SurfaceStyle,
+		GalleryLayout:    req.GalleryLayout,
+		NavStyle:         req.NavStyle,
+		ControlShape:     req.ControlShape,
 		Variables:        req.Variables,
 		Wallpaper:        req.Wallpaper,
 		WallpaperBlur:    req.WallpaperBlur,
@@ -874,6 +922,9 @@ func parseThemeZipBytes(data []byte) (*parsedThemePack, error) {
 		Density:          m.Density,
 		Font:             m.Font,
 		SurfaceStyle:     m.SurfaceStyle,
+		GalleryLayout:    m.GalleryLayout,
+		NavStyle:         m.NavStyle,
+		ControlShape:     m.ControlShape,
 		Variables:        m.Variables,
 		Wallpaper:        wallpaperURL,
 		WallpaperBlur:    m.WallpaperBlur,
@@ -972,6 +1023,9 @@ func (s *Server) installThemeBytes(ctx context.Context, filename string, data []
 		Density:          m.Density,
 		Font:             m.Font,
 		SurfaceStyle:     m.SurfaceStyle,
+		GalleryLayout:    m.GalleryLayout,
+		NavStyle:         m.NavStyle,
+		ControlShape:     m.ControlShape,
 		Variables:        m.Variables,
 		Wallpaper:        m.Wallpaper,
 		WallpaperBlur:    m.WallpaperBlur,
@@ -1102,6 +1156,9 @@ func (s *Server) exportSkinZip(w http.ResponseWriter, r *http.Request) error {
 		Density:          p.Density,
 		Font:             p.Font,
 		SurfaceStyle:     p.SurfaceStyle,
+		GalleryLayout:    p.GalleryLayout,
+		NavStyle:         p.NavStyle,
+		ControlShape:     p.ControlShape,
 		CSSFile:          "theme.css",
 		Variables:        p.Variables,
 		Wallpaper:        strings.TrimPrefix(p.Wallpaper, "/theme-assets/"+id+"/"),

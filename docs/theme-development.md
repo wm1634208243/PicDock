@@ -270,6 +270,9 @@ my-admin-theme.zip
   "density": "normal",
   "font": "sans",
   "surface_style": "glass",
+  "gallery_layout": "mosaic",
+  "nav_style": "floating",
+  "control_shape": "pill",
   "preview": "preview.png",
   "wallpaper": "wallpaper.webp",
   "wallpaper_blur": 8,
@@ -319,6 +322,9 @@ my-admin-theme.zip
 | `density` | `compact` / `normal` / `spacious` | 紧凑 / 标准 / 宽松间距 |
 | `font` | `sans` / `serif` / `mono` | 无衬线 / 衬线体 / 等宽体 |
 | `surface_style` | `border` / `flat` / `shadow` / `glass` | 描边 / 扁平 / 阴影 / 毛玻璃 |
+| `gallery_layout` | `grid` / `editorial` / `hero` / `mosaic` / `rows` | 图库独立结构：标准网格 / 杂志无框 / 3列大图墙 / 无缝拼图墙 / 高密度行表 |
+| `nav_style` | `default` / `floating` / `slim` / `editorial` | 导航形态：常规 / 悬浮圆角或胶囊 / 188px 极窄侧栏 / 报刊细线顶栏 |
+| `control_shape` | `default` / `sharp` / `compact` / `rounded` / `pill` | 控件形态：跟随圆角 / 直角 / 紧凑 / 圆润 / 胶囊按钮与大圆角卡片 |
 
 #### 支持的 CSS 变量白名单（`variables`）
 
@@ -332,7 +338,7 @@ my-admin-theme.zip
 
 - `.zip` 最大 **12 MB**、最多 **100** 个文件、单文件 ≤ **5 MB**、解压总大小 ≤ **20 MB**，CSS 总长度 ≤ **64 KB**。
 - 允许扩展名：`.json`、`.css`、`.png`、`.jpg`、`.jpeg`、`.webp`、`.gif`、`.svg`、`.woff2`。
-- CSS 中禁止包含 `@import`、`expression(`、`javascript:`、`behavior:`、`-moz-binding`、`<`、`>`。
+- CSS 中禁止包含 `@import`、`expression(`、`javascript:`、`behavior:`、`-moz-binding`、`<`、`>`（为防止 `</style>` 逃逸，自定义 `theme.css` 请使用后代选择器 `.a .b` 代替子选择器 `.a > .b`）。
 - 变量值中禁止包含 `<`、`>`、`;`、`{`、`}`、`url(`、`@import`、`javascript:`、`expression(`。
 - 皮肤 `id` 不可与内置皮肤重名（`magazine`、`soft`、`dark`、`dense`、`photo`、`system`）。
 

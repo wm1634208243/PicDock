@@ -16,10 +16,13 @@ import {
 import { api } from "../lib/api.js";
 import {
   applyTheme,
+  CONTROL_SHAPE_OPTIONS,
   DENSITY_OPTIONS,
   downloadSkinTemplate,
   FONT_OPTIONS,
+  GALLERY_LAYOUT_OPTIONS,
   LAYOUT_OPTIONS,
+  NAV_STYLE_OPTIONS,
   prefs,
   renderCustomSkin,
   setPref,
@@ -75,6 +78,9 @@ const form = reactive({
   density: "normal",
   font: "sans",
   surface_style: "border",
+  gallery_layout: "grid",
+  nav_style: "default",
+  control_shape: "default",
   variables: { ...SKIN_PRESETS[0].variables },
   wallpaper: "",
   wallpaper_blur: 4,
@@ -122,6 +128,9 @@ function hydrate(editing) {
     form.density = editing.density || "normal";
     form.font = editing.font || "sans";
     form.surface_style = editing.surface_style || "border";
+    form.gallery_layout = editing.gallery_layout || "grid";
+    form.nav_style = editing.nav_style || "default";
+    form.control_shape = editing.control_shape || "default";
     form.variables = {
       ...SKIN_PRESETS[editing.mode === "dark" ? 3 : 0].variables,
       ...(editing.variables || {}),
@@ -145,6 +154,9 @@ function hydrate(editing) {
     form.density = "normal";
     form.font = "sans";
     form.surface_style = "border";
+    form.gallery_layout = "grid";
+    form.nav_style = "default";
+    form.control_shape = "default";
     form.variables = { ...SKIN_PRESETS[0].variables };
     form.wallpaper = "";
     form.wallpaper_blur = 4;
@@ -179,6 +191,9 @@ watch(
     density: form.density,
     font: form.font,
     surface_style: form.surface_style,
+    gallery_layout: form.gallery_layout,
+    nav_style: form.nav_style,
+    control_shape: form.control_shape,
     variables: { ...form.variables },
     wallpaper: form.wallpaper,
     wallpaper_blur: form.wallpaper_blur,
@@ -217,6 +232,9 @@ function applyPreset(preset) {
   form.density = preset.density || "normal";
   form.font = preset.font || "sans";
   form.surface_style = preset.surface_style || "border";
+  form.gallery_layout = preset.gallery_layout || "grid";
+  form.nav_style = preset.nav_style || "default";
+  form.control_shape = preset.control_shape || "default";
   form.variables = { ...preset.variables };
 }
 
@@ -258,6 +276,9 @@ async function saveStudio() {
       density: form.density,
       font: form.font,
       surface_style: form.surface_style,
+      gallery_layout: form.gallery_layout,
+      nav_style: form.nav_style,
+      control_shape: form.control_shape,
       variables: form.variables,
       wallpaper: form.wallpaper.trim(),
       wallpaper_blur: Number(form.wallpaper_blur) || 0,
@@ -358,6 +379,9 @@ async function installImport() {
       density: parsed.density || "normal",
       font: parsed.font || "sans",
       surface_style: parsed.surface_style || "border",
+      gallery_layout: parsed.gallery_layout || "grid",
+      nav_style: parsed.nav_style || "default",
+      control_shape: parsed.control_shape || "default",
       variables: parsed.variables && typeof parsed.variables === "object" ? parsed.variables : {},
       wallpaper: String(parsed.wallpaper || ""),
       wallpaper_blur: Number(parsed.wallpaper_blur) || 0,
@@ -591,6 +615,54 @@ async function installImport() {
           </div>
 
           <div class="field">
+            <span class="field-label">图库结构</span>
+            <div class="style-option-group">
+              <button
+                v-for="opt in GALLERY_LAYOUT_OPTIONS"
+                :key="opt.id"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :class="{ 'is-picked': form.gallery_layout === opt.id }"
+                @click="form.gallery_layout = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">导航形态</span>
+            <div class="style-option-group">
+              <button
+                v-for="opt in NAV_STYLE_OPTIONS"
+                :key="opt.id"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :class="{ 'is-picked': form.nav_style === opt.id }"
+                @click="form.nav_style = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">控件形态</span>
+            <div class="style-option-group">
+              <button
+                v-for="opt in CONTROL_SHAPE_OPTIONS"
+                :key="opt.id"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :class="{ 'is-picked': form.control_shape === opt.id }"
+                @click="form.control_shape = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
             <span class="field-label">核心配色</span>
             <div class="color-picker-grid">
               <label v-for="c in COLOR_FIELDS" :key="c.key" class="color-chip">
@@ -729,7 +801,7 @@ async function installImport() {
               v-model="importText"
               class="textarea"
               style="min-height: 160px"
-              placeholder='{"id":"my-theme","name":"我的主题","mode":"light","layout":"topbar","surface_style":"glass","variables":{"--bg":"#f0f7ff","--accent":"#0284c7"}}'
+              placeholder='{"id":"my-theme","name":"我的主题","mode":"light","layout":"topbar","gallery_layout":"mosaic","nav_style":"floating","control_shape":"pill","surface_style":"glass","variables":{"--bg":"#f0f7ff","--accent":"#0284c7"}}'
             ></textarea>
           </label>
         </template>

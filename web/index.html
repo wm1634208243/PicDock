@@ -49,6 +49,9 @@
                 if (skin.density) root.setAttribute("data-density", skin.density);
                 if (skin.font) root.setAttribute("data-font", skin.font);
                 if (skin.surface_style) root.setAttribute("data-surface", skin.surface_style);
+                if (skin.gallery_layout) root.setAttribute("data-gallery-layout", skin.gallery_layout);
+                if (skin.nav_style) root.setAttribute("data-nav-style", skin.nav_style);
+                if (skin.control_shape) root.setAttribute("data-control-shape", skin.control_shape);
                 if (skin.variables && skin.variables["--bg"]) {
                   var m = document.querySelector('meta[name="theme-color"]');
                   if (m) m.setAttribute("content", skin.variables["--bg"]);

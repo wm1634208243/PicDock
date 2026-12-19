@@ -43,6 +43,29 @@ export const SURFACE_OPTIONS = [
   { id: "glass", label: "毛玻璃" },
 ];
 
+export const GALLERY_LAYOUT_OPTIONS = [
+  { id: "grid", label: "网格" },
+  { id: "editorial", label: "杂志无框" },
+  { id: "hero", label: "大图墙" },
+  { id: "mosaic", label: "拼图墙" },
+  { id: "rows", label: "行表" },
+];
+
+export const NAV_STYLE_OPTIONS = [
+  { id: "default", label: "常规" },
+  { id: "floating", label: "悬浮" },
+  { id: "slim", label: "极窄" },
+  { id: "editorial", label: "报刊细线" },
+];
+
+export const CONTROL_SHAPE_OPTIONS = [
+  { id: "default", label: "跟随圆角" },
+  { id: "sharp", label: "直角" },
+  { id: "compact", label: "紧凑" },
+  { id: "rounded", label: "圆润" },
+  { id: "pill", label: "胶囊" },
+];
+
 export const THEME_OPTIONS = [
   {
     id: "magazine",
@@ -90,7 +113,10 @@ export const SKIN_PRESETS = [
     density: "normal",
     font: "sans",
     surface_style: "shadow",
-    description: "清爽通透的蓝白工作空间",
+    gallery_layout: "grid",
+    nav_style: "floating",
+    control_shape: "rounded",
+    description: "清爽通透的蓝白悬浮侧栏工作空间",
     variables: {
       "--bg": "#eff6ff",
       "--bg-subtle": "#e0efff",
@@ -123,7 +149,10 @@ export const SKIN_PRESETS = [
     density: "normal",
     font: "serif",
     surface_style: "border",
-    description: "护眼苔藓绿与米白纸面",
+    gallery_layout: "editorial",
+    nav_style: "slim",
+    control_shape: "sharp",
+    description: "极窄侧栏与杂志无框图文排版",
     variables: {
       "--bg": "#f2f6f2",
       "--bg-subtle": "#e4ede4",
@@ -156,7 +185,10 @@ export const SKIN_PRESETS = [
     density: "spacious",
     font: "sans",
     surface_style: "glass",
-    description: "顶部导航 + 轻透毛玻璃卡片",
+    gallery_layout: "mosaic",
+    nav_style: "floating",
+    control_shape: "pill",
+    description: "悬浮胶囊顶栏 + 无缝拼图墙",
     variables: {
       "--bg": "#f1f5f9",
       "--bg-subtle": "#e2e8f0",
@@ -189,7 +221,10 @@ export const SKIN_PRESETS = [
     density: "compact",
     font: "mono",
     surface_style: "border",
-    description: "深蓝夜幕、等宽字体与青色霓虹高光",
+    gallery_layout: "rows",
+    nav_style: "default",
+    control_shape: "compact",
+    description: "深蓝夜幕、等宽字体与高密度行表",
     variables: {
       "--bg": "#080d14",
       "--bg-subtle": "#0f1724",
@@ -326,6 +361,9 @@ function clearCustomSkinDOM() {
   root.removeAttribute("data-density");
   root.removeAttribute("data-font");
   root.removeAttribute("data-surface");
+  root.removeAttribute("data-gallery-layout");
+  root.removeAttribute("data-nav-style");
+  root.removeAttribute("data-control-shape");
   clearCustomConfigAttrs();
   root.setAttribute("data-layout", prefs.layout === "topbar" ? "topbar" : "sidebar");
   const el = document.getElementById(STYLE_ELEMENT_ID);
@@ -388,11 +426,23 @@ export function renderCustomSkin(skin) {
   const density = ["compact", "normal", "spacious"].includes(skin.density) ? skin.density : "normal";
   const font = ["sans", "serif", "mono"].includes(skin.font) ? skin.font : "sans";
   const surface = ["border", "flat", "shadow", "glass"].includes(skin.surface_style) ? skin.surface_style : "border";
+  const galleryLayout = ["grid", "editorial", "hero", "mosaic", "rows"].includes(skin.gallery_layout)
+    ? skin.gallery_layout
+    : "grid";
+  const navStyle = ["default", "floating", "slim", "editorial"].includes(skin.nav_style)
+    ? skin.nav_style
+    : "default";
+  const controlShape = ["default", "sharp", "compact", "rounded", "pill"].includes(skin.control_shape)
+    ? skin.control_shape
+    : "default";
 
   root.setAttribute("data-layout", layout);
   root.setAttribute("data-density", density);
   root.setAttribute("data-font", font);
   root.setAttribute("data-surface", surface);
+  root.setAttribute("data-gallery-layout", galleryLayout);
+  root.setAttribute("data-nav-style", navStyle);
+  root.setAttribute("data-control-shape", controlShape);
 
   const lines = [];
   const vars = skin.variables || {};
@@ -514,6 +564,9 @@ export function exportSkinJson(skin) {
     density: skin.density || "normal",
     font: skin.font || "sans",
     surface_style: skin.surface_style || "border",
+    gallery_layout: skin.gallery_layout || "grid",
+    nav_style: skin.nav_style || "default",
+    control_shape: skin.control_shape || "default",
     preview: skin.preview || "",
     variables: skin.variables || {},
     wallpaper: skin.wallpaper || "",
@@ -552,11 +605,14 @@ export function downloadSkinTemplate() {
     density: "normal",
     font: "sans",
     surface_style: "glass",
+    gallery_layout: "mosaic",
+    nav_style: "floating",
+    control_shape: "pill",
     variables: { ...SKIN_PRESETS[2].variables },
     wallpaper: "",
     wallpaper_blur: 6,
     wallpaper_opacity: 40,
-    custom_css: "/* 可在这里覆盖细节样式，禁止 @import / javascript: / < > */\n",
+    custom_css: "/* 可在这里覆盖细节样式；为保证安全请使用后代选择器（.a .b），禁止 @import / javascript: / < > */\n",
     config_schema: [
       {
         key: "accent_override",

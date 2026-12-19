@@ -395,6 +395,9 @@ describe("PicDock admin UI", () => {
         density: "spacious",
         font: "serif",
         surface_style: "glass",
+        gallery_layout: "mosaic",
+        nav_style: "floating",
+        control_shape: "pill",
         variables: { "--bg": "#f1f5f9", "--accent": "#6366f1" },
         config_schema: [
           {
@@ -429,6 +432,9 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain("v2.0.0");
     expect(wrapper.text()).toContain("Tester");
     expect(wrapper.text()).toContain("毛玻璃");
+    expect(wrapper.text()).toContain("拼图墙");
+    expect(wrapper.text()).toContain("悬浮");
+    expect(wrapper.text()).toContain("胶囊");
 
     // Enable the theme and check all structured data-* attributes.
     const enableBtn = wrapper
@@ -439,6 +445,9 @@ describe("PicDock admin UI", () => {
     expect(document.documentElement.getAttribute("data-density")).toBe("spacious");
     expect(document.documentElement.getAttribute("data-font")).toBe("serif");
     expect(document.documentElement.getAttribute("data-surface")).toBe("glass");
+    expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
+    expect(document.documentElement.getAttribute("data-nav-style")).toBe("floating");
+    expect(document.documentElement.getAttribute("data-control-shape")).toBe("pill");
     expect(document.documentElement.getAttribute("data-cfg-card_radius")).toBe("16");
 
     // Open dynamic config tab.

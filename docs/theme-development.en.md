@@ -169,6 +169,9 @@ Download a complete sample via **Settings → Custom Themes → v2 Template**.
   - `density`: `compact` | `normal` | `spacious`
   - `font`: `sans` | `serif` | `mono`
   - `surface_style`: `border` | `flat` | `shadow` | `glass`
+  - `gallery_layout`: `grid` | `editorial` | `hero` | `mosaic` | `rows` (independent gallery layouts: standard grid, borderless editorial, 3-col hero wall, seamless mosaic, high-density rows)
+  - `nav_style`: `default` | `floating` | `slim` | `editorial` (floating rounded sidebar / pill topbar, 188px slim sidebar, editorial hairline topbar)
+  - `control_shape`: `default` | `sharp` | `compact` | `rounded` | `pill`
 - **`variables`**: Allowlisted design tokens (`--bg`, `--bg-subtle`, `--surface`, `--surface-hover`, `--ink`, `--ink-secondary`, `--muted`, `--border`, `--border-strong`, `--accent`, `--accent-hover`, `--accent-ink`, `--accent-soft`, `--danger*`, `--ok*`, `--warn*`, `--sidebar-*`, `--radius*`, `--font*`, `--shadow-*`).
 - **`config_schema` / `config_values`**: Optional declarative options (`color`, `select`, `boolean`, `range`, `text`) mapped to `css_var` (or `--cfg-<key>`) and `data-cfg-<key>` attributes.
-- **Limits & CSS safety**: **12 MB** zip max, **100** files, **5 MB** per file, **20 MB** total extracted, **64 KB** max CSS. Disallows `@import`, `expression(`, `javascript:`, `behavior:`, `-moz-binding`, `<`, `>`. Allowed extensions: `.json`, `.css`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.woff2`.
+- **Limits & CSS safety**: **12 MB** zip max, **100** files, **5 MB** per file, **20 MB** total extracted, **64 KB** max CSS. Disallows `@import`, `expression(`, `javascript:`, `behavior:`, `-moz-binding`, `<`, `>` (use descendant selectors `.a .b` instead of `.a > .b` in custom `theme.css`). Allowed extensions: `.json`, `.css`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.woff2`.

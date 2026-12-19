@@ -369,6 +369,7 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 					"id": id, "name": name, "description": desc, "mode": mode,
 					"author": p.Author, "version": p.Version, "preview": p.Preview,
 					"layout": p.Layout, "density": p.Density, "font": p.Font, "surface_style": p.SurfaceStyle,
+					"gallery_layout": p.GalleryLayout, "nav_style": p.NavStyle, "control_shape": p.ControlShape,
 					"variables": p.Variables, "wallpaper": p.Wallpaper,
 					"wallpaper_blur": p.WallpaperBlur, "wallpaper_opacity": p.WallpaperOpacity,
 					"custom_css": p.CustomCSS, "config_schema": p.ConfigSchema, "config_values": p.ConfigValues,

@@ -14,16 +14,23 @@ import {
 } from "@lucide/vue";
 import { api, formatBytes, formatDate } from "../lib/api.js";
 import {
+  CONTROL_SHAPE_OPTIONS,
   customSkins,
   downloadSkinTemplate,
   exportSkinJson,
   exportSkinZipUrl,
+  GALLERY_LAYOUT_OPTIONS,
   LAYOUT_OPTIONS,
+  NAV_STYLE_OPTIONS,
   prefs,
   setPref,
   skinSwatches,
   THEME_OPTIONS,
 } from "../lib/prefs.js";
+
+const GALLERY_LAYOUT_LABELS = Object.fromEntries(GALLERY_LAYOUT_OPTIONS.map((o) => [o.id, o.label]));
+const NAV_STYLE_LABELS = Object.fromEntries(NAV_STYLE_OPTIONS.map((o) => [o.id, o.label]));
+const CONTROL_SHAPE_LABELS = Object.fromEntries(CONTROL_SHAPE_OPTIONS.map((o) => [o.id, o.label]));
 
 const props = defineProps({
   username: { type: String, default: "admin" },
@@ -194,6 +201,9 @@ async function saveServerSettings() {
               <div class="theme-pack-meta">
                 <span v-if="skin.author">{{ skin.author }}</span>
                 <span class="badge">{{ skin.layout === 'topbar' ? '顶栏' : '侧栏' }}</span>
+                <span v-if="skin.gallery_layout && skin.gallery_layout !== 'grid'" class="badge badge-accent">{{ GALLERY_LAYOUT_LABELS[skin.gallery_layout] || skin.gallery_layout }}</span>
+                <span v-if="skin.nav_style && skin.nav_style !== 'default'" class="badge">{{ NAV_STYLE_LABELS[skin.nav_style] || skin.nav_style }}</span>
+                <span v-if="skin.control_shape && skin.control_shape !== 'default'" class="badge">{{ CONTROL_SHAPE_LABELS[skin.control_shape] || skin.control_shape }}</span>
                 <span v-if="skin.surface_style === 'glass'" class="badge badge-accent">毛玻璃</span>
                 <span v-if="skin.font && skin.font !== 'sans'" class="badge">{{ skin.font === 'serif' ? '衬线' : '等宽' }}</span>
                 <span v-if="skin.has_assets" class="badge">资源包</span>
