@@ -83,7 +83,21 @@ const copied = ref("");
 const confirmation = ref(null);
 const confirming = ref(false);
 const THEME_KEY = "picdock-admin-theme";
-const THEMES = ["magazine", "soft"];
+const THEMES = ["magazine", "soft", "dark", "dense", "photo"];
+const THEME_OPTIONS = [
+  { id: "magazine", label: "杂志风" },
+  { id: "soft", label: "浅色产品" },
+  { id: "dark", label: "深色工作台" },
+  { id: "dense", label: "紧凑后台" },
+  { id: "photo", label: "照片优先" },
+];
+const THEME_COLORS = {
+  magazine: "#f3efe6",
+  soft: "#efeaf8",
+  dark: "#0c0c0c",
+  dense: "#f4f6f8",
+  photo: "#101010",
+};
 
 function readStoredTheme() {
   try {
@@ -99,7 +113,7 @@ function applyTheme(value) {
   document.documentElement.dataset.theme = value;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", value === "soft" ? "#efeaf8" : "#f3efe6");
+    meta.setAttribute("content", THEME_COLORS[value] || THEME_COLORS.magazine);
   }
 }
 
@@ -117,6 +131,12 @@ function setTheme(value) {
   }
 }
 const defaultStorage = computed(() => storages.value.find((s) => s.is_default));
+const storedImageCount = computed(() =>
+  storages.value.reduce((sum, storage) => sum + (storage.image_count || 0), 0),
+);
+const pageBytes = computed(() =>
+  images.value.reduce((sum, image) => sum + (image.size || 0), 0),
+);
 const sectionTitle = computed(
   () =>
     ({
@@ -523,22 +543,15 @@ onUnmounted(() => {
       </div>
       <div class="theme-switch" role="radiogroup" aria-label="界面风格">
         <button
+          v-for="option in THEME_OPTIONS"
+          :key="'login-' + option.id"
           type="button"
           role="radio"
-          :aria-checked="theme === 'magazine'"
-          :class="{ active: theme === 'magazine' }"
-          @click="setTheme('magazine')"
+          :aria-checked="theme === option.id"
+          :class="{ active: theme === option.id }"
+          @click="setTheme(option.id)"
         >
-          杂志风
-        </button>
-        <button
-          type="button"
-          role="radio"
-          :aria-checked="theme === 'soft'"
-          :class="{ active: theme === 'soft' }"
-          @click="setTheme('soft')"
-        >
-          浅色产品
+          {{ option.label }}
         </button>
       </div>
     </div>
@@ -625,22 +638,15 @@ onUnmounted(() => {
       <div class="sidebar-bottom">
         <div class="theme-switch sidebar-theme-switch" role="radiogroup" aria-label="界面风格">
           <button
+            v-for="option in THEME_OPTIONS"
+            :key="'sidebar-' + option.id"
             type="button"
             role="radio"
-            :aria-checked="theme === 'magazine'"
-            :class="{ active: theme === 'magazine' }"
-            @click="setTheme('magazine')"
+            :aria-checked="theme === option.id"
+            :class="{ active: theme === option.id }"
+            @click="setTheme(option.id)"
           >
-            杂志风
-          </button>
-          <button
-            type="button"
-            role="radio"
-            :aria-checked="theme === 'soft'"
-            :class="{ active: theme === 'soft' }"
-            @click="setTheme('soft')"
-          >
-            浅色产品
+            {{ option.label }}
           </button>
         </div>
         <div class="storage-indicator">
@@ -676,22 +682,15 @@ onUnmounted(() => {
         <div class="topbar-right">
           <div class="theme-switch topbar-theme-switch" role="radiogroup" aria-label="界面风格">
             <button
+              v-for="option in THEME_OPTIONS"
+              :key="'topbar-' + option.id"
               type="button"
               role="radio"
-              :aria-checked="theme === 'magazine'"
-              :class="{ active: theme === 'magazine' }"
-              @click="setTheme('magazine')"
+              :aria-checked="theme === option.id"
+              :class="{ active: theme === option.id }"
+              @click="setTheme(option.id)"
             >
-              杂志风
-            </button>
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="theme === 'soft'"
-              :class="{ active: theme === 'soft' }"
-              @click="setTheme('soft')"
-            >
-              浅色产品
+              {{ option.label }}
             </button>
           </div>
           <span class="private-label"
@@ -701,7 +700,14 @@ onUnmounted(() => {
       </header>
       <main class="content">
         <template v-if="section === 'images'">
-          <div class="page-heading">
+          <div class="dense-stats" aria-label="图库概况">
+            <span>图片 <strong>{{ storedImageCount }}</strong></span>
+            <span>本页占用 <strong>{{ bytes(pageBytes) }}</strong></span>
+            <span>本页 <strong>{{ images.length }}</strong></span>
+            <span>默认存储 <strong>{{ defaultStorage?.name || "加载中" }}</strong></span>
+            <span class="dense-stats-ok">队列 <strong>空闲</strong></span>
+          </div>
+          <div class="page-heading gallery-heading">
             <div>
               <div class="eyebrow">IMAGE LIBRARY</div>
               <h1>每一张图片，都有归处<span class="heading-dot">。</span></h1>
@@ -840,84 +846,153 @@ onUnmounted(() => {
               </select>
             </div>
           </div>
-          <div v-if="images.length" class="image-grid">
-            <article v-for="img in images" :key="img.id" class="image-card">
-              <button
-                class="image-preview checkerboard"
-                :aria-label="'查看 ' + img.filename"
-                @click="selectedImage = img"
-              >
-                <img :src="img.thumbnail_url || img.url" :alt="img.filename" loading="lazy" /><span
-                  class="image-extension"
-                  >{{ img.extension.toUpperCase() }}</span
-                ><span class="image-open"><ArrowUpRight :size="17" /></span>
-              </button>
-              <div class="image-info">
-                <h3 :title="img.filename">{{ img.filename }}</h3>
-                <div class="image-meta">
-                  <span
-                    >{{ img.width }} × {{ img.height
-                    }}<span class="meta-dot">·</span>{{ bytes(img.size) }}</span
-                  ><button
-                    class="icon-button copy-image"
-                    :aria-label="'复制 ' + img.filename + ' 的直链'"
-                    @click="copy(img.url)"
+          <div class="library-stage">
+            <div class="library-main">
+              <div v-if="images.length" class="dense-table-head" aria-hidden="true">
+                <span>预览</span>
+                <span>文件名</span>
+                <span>尺寸</span>
+                <span>大小</span>
+                <span>存储</span>
+                <span>状态</span>
+                <span>上传时间</span>
+                <span>操作</span>
+              </div>
+              <div v-if="images.length" class="image-grid">
+                <article
+                  v-for="img in images"
+                  :key="img.id"
+                  class="image-card"
+                  :class="{ selected: selectedImage?.id === img.id }"
+                >
+                  <button
+                    class="image-preview checkerboard"
+                    :aria-label="'查看 ' + img.filename"
+                    @click="selectedImage = img"
                   >
-                    <Check v-if="copied === img.url" :size="15" /><Copy
-                      v-else
-                      :size="15"
-                    />
+                    <img :src="img.thumbnail_url || img.url" :alt="img.filename" loading="lazy" /><span
+                      class="image-extension"
+                      >{{ img.extension.toUpperCase() }}</span
+                    ><span class="image-open"><ArrowUpRight :size="17" /></span>
+                  </button>
+                  <div class="image-info">
+                    <h3 :title="img.filename">{{ img.filename }}</h3>
+                    <div class="image-meta">
+                      <span
+                        >{{ img.width }} × {{ img.height
+                        }}<span class="meta-dot">·</span>{{ bytes(img.size) }}</span
+                      ><button
+                        class="icon-button copy-image"
+                        :aria-label="'复制 ' + img.filename + ' 的直链'"
+                        @click="copy(img.url)"
+                      >
+                        <Check v-if="copied === img.url" :size="15" /><Copy
+                          v-else
+                          :size="15"
+                        />
+                      </button>
+                    </div>
+                    <span class="dense-col dense-dims">{{ img.width }}×{{ img.height }}</span>
+                    <span class="dense-col dense-size">{{ bytes(img.size) }}</span>
+                    <span class="dense-col dense-storage">{{ img.storage_name }}</span>
+                    <span class="dense-col dense-status">ready</span>
+                    <span class="dense-col dense-time">{{ date(img.created_at) }}</span>
+                    <span class="dense-col dense-actions">
+                      <button class="text-button" @click="copy(img.url)">复制</button>
+                      <button class="text-button danger-text" @click="deleteImage(img)">删除</button>
+                    </span>
+                  </div>
+                </article>
+              </div>
+              <section v-else-if="!loadingImages" class="empty-state">
+                <div class="empty-icon">
+                  <ImagePlus :size="31" :stroke-width="1.3" />
+                </div>
+                <h2>
+                  {{
+                    search || filterStorage
+                      ? "没有找到匹配的图片"
+                      : "你的图片库，从第一张开始"
+                  }}
+                </h2>
+                <p>
+                  {{
+                    search || filterStorage
+                      ? "试试其他文件名或存储空间。"
+                      : "上传一张图片，即可获得可分享的直链。"
+                  }}
+                </p>
+                <button
+                  v-if="!search && !filterStorage"
+                  class="text-button"
+                  @click="uploader.click()"
+                >
+                  上传第一张图片 <ArrowUpRight :size="15" />
+                </button>
+              </section>
+              <div v-if="total > 0" class="pagination">
+                <span>共 {{ total }} 张图片</span>
+                <div>
+                  <button
+                    class="icon-button"
+                    aria-label="上一页"
+                    :disabled="page <= 1 || loadingImages"
+                    @click="changePage(page - 1)"
+                  >
+                    <ChevronLeft :size="18" /></button
+                  ><span>{{ page }} / {{ totalPages }}</span
+                  ><button
+                    class="icon-button"
+                    aria-label="下一页"
+                    :disabled="page >= totalPages || loadingImages"
+                    @click="changePage(page + 1)"
+                  >
+                    <ChevronRight :size="18" />
                   </button>
                 </div>
               </div>
-            </article>
-          </div>
-          <section v-else-if="!loadingImages" class="empty-state">
-            <div class="empty-icon">
-              <ImagePlus :size="31" :stroke-width="1.3" />
             </div>
-            <h2>
-              {{
-                search || filterStorage
-                  ? "没有找到匹配的图片"
-                  : "你的图片库，从第一张开始"
-              }}
-            </h2>
-            <p>
-              {{
-                search || filterStorage
-                  ? "试试其他文件名或存储空间。"
-                  : "上传一张图片，即可获得可分享的直链。"
-              }}
-            </p>
-            <button
-              v-if="!search && !filterStorage"
-              class="text-button"
-              @click="uploader.click()"
-            >
-              上传第一张图片 <ArrowUpRight :size="15" />
-            </button>
-          </section>
-          <div v-if="total > 0" class="pagination">
-            <span>共 {{ total }} 张图片</span>
-            <div>
-              <button
-                class="icon-button"
-                aria-label="上一页"
-                :disabled="page <= 1 || loadingImages"
-                @click="changePage(page - 1)"
-              >
-                <ChevronLeft :size="18" /></button
-              ><span>{{ page }} / {{ totalPages }}</span
-              ><button
-                class="icon-button"
-                aria-label="下一页"
-                :disabled="page >= totalPages || loadingImages"
-                @click="changePage(page + 1)"
-              >
-                <ChevronRight :size="18" />
-              </button>
-            </div>
+            <aside class="dense-inspector" aria-label="选中对象">
+              <template v-if="selectedImage">
+                <h2>选中对象</h2>
+                <img
+                  :src="selectedImage.thumbnail_url || selectedImage.url"
+                  :alt="selectedImage.filename"
+                />
+                <dl>
+                  <div><dt>文件名</dt><dd>{{ selectedImage.filename }}</dd></div>
+                  <div><dt>UUID</dt><dd>{{ selectedImage.id }}</dd></div>
+                  <div><dt>直链</dt><dd>{{ selectedImage.url }}</dd></div>
+                  <div><dt>存储</dt><dd>{{ selectedImage.storage_name }}</dd></div>
+                  <div><dt>校验</dt><dd>尺寸通过</dd></div>
+                </dl>
+                <div class="dense-inspector-actions">
+                  <button class="text-button" @click="copy(selectedImage.url)">复制直链</button>
+                  <button class="text-button" @click="copy(selectedImage.markdown)">Markdown</button>
+                  <button class="text-button danger-text" @click="deleteImage(selectedImage)">删除</button>
+                </div>
+              </template>
+              <template v-else>
+                <h2>存储实例</h2>
+                <p class="subtle">选择一张图片查看详情，或在此查看存储用量。</p>
+              </template>
+              <table>
+                <thead>
+                  <tr>
+                    <th>存储实例</th>
+                    <th>图片</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="s in storages" :key="'dense-' + s.id">
+                    <td>{{ s.name }}</td>
+                    <td>{{ s.image_count }}</td>
+                    <td>{{ s.is_default ? "默认" : "可用" }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </aside>
           </div>
         </template>
         <template v-if="section === 'storages'">

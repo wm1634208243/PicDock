@@ -199,8 +199,15 @@ describe("admin UI", () => {
     });
     const wrapper = await mountApp();
     expect(document.documentElement.dataset.theme).toBe("magazine");
-    expect(wrapper.get("[aria-label='界面风格']").text()).toContain("杂志风");
-    await wrapper.get("button[role='radio'][aria-checked='false']").trigger("click");
+    const labels = wrapper.get("[aria-label='界面风格']").text();
+    expect(labels).toContain("杂志风");
+    expect(labels).toContain("浅色产品");
+    expect(labels).toContain("深色工作台");
+    expect(labels).toContain("紧凑后台");
+    expect(labels).toContain("照片优先");
+    await wrapper
+      .get("button[role='radio'][aria-checked='false']")
+      .trigger("click");
     expect(document.documentElement.dataset.theme).toBe("soft");
     expect(window.localStorage.getItem("picdock-admin-theme")).toBe("soft");
     wrapper.unmount();
@@ -213,6 +220,29 @@ describe("admin UI", () => {
     restored.unmount();
   });
 
+  test("switches among all five admin themes", async () => {
+    mockApi({
+      session: () => failure(401, "unauthorized", "Please sign in"),
+    });
+    const wrapper = await mountApp();
+    const radios = wrapper.findAll("[aria-label='界面风格'] button[role='radio']");
+    expect(radios.map((radio) => radio.text())).toEqual([
+      "杂志风",
+      "浅色产品",
+      "深色工作台",
+      "紧凑后台",
+      "照片优先",
+    ]);
+    await radios[2].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    await radios[3].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("dense");
+    await radios[4].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("photo");
+    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("photo");
+    wrapper.unmount();
+  });
+
   test("keeps the chosen theme after sign-in", async () => {
     window.localStorage.setItem("picdock-admin-theme", "soft");
     mockApi(signedInHandlers());
@@ -220,11 +250,33 @@ describe("admin UI", () => {
     expect(document.documentElement.dataset.theme).toBe("soft");
     const switches = wrapper.findAll("[aria-label='界面风格']");
     expect(switches.length).toBeGreaterThan(0);
-    await wrapper
-      .get(".topbar-theme-switch button[aria-checked='false']")
-      .trigger("click");
+    const magazine = wrapper
+      .findAll(".topbar-theme-switch button")
+      .find((button) => button.text() === "杂志风");
+    await magazine.trigger("click");
     expect(document.documentElement.dataset.theme).toBe("magazine");
     expect(window.localStorage.getItem("picdock-admin-theme")).toBe("magazine");
     wrapper.unmount();
+  });
+
+  test("renders gallery, storage, tokens, and guide in the new themes", async () => {
+    mockApi(signedInHandlers());
+    for (const theme of ["dark", "dense", "photo"]) {
+      window.localStorage.setItem("picdock-admin-theme", theme);
+      const wrapper = await mountApp();
+      expect(document.documentElement.dataset.theme).toBe(theme);
+      expect(wrapper.text()).toContain("PicDock");
+      expect(wrapper.text()).toContain("photo.png");
+      const navButtons = wrapper.findAll("nav button");
+      await navButtons[1].trigger("click");
+      expect(wrapper.text()).toContain("图片的存储，由你决定。");
+      await navButtons[2].trigger("click");
+      expect(wrapper.text()).toContain("连接你的上传工具。");
+      await navButtons[3].trigger("click");
+      expect(wrapper.text()).toContain("从你习惯的地方上传。");
+      await wrapper.get(".password-link").trigger("click");
+      expect(wrapper.get("[aria-label='修改密码']").exists()).toBe(true);
+      wrapper.unmount();
+    }
   });
 });

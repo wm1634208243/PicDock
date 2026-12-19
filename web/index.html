@@ -9,7 +9,13 @@
       (function () {
         try {
           var stored = localStorage.getItem("picdock-admin-theme");
-          if (stored === "soft" || stored === "magazine") {
+          if (
+            stored === "soft" ||
+            stored === "magazine" ||
+            stored === "dark" ||
+            stored === "dense" ||
+            stored === "photo"
+          ) {
             document.documentElement.setAttribute("data-theme", stored);
           }
         } catch (e) {}
