@@ -311,6 +311,16 @@ async function upload(files) {
     await Promise.all(
       Array.from({ length: Math.min(3, list.length) }, uploadNext),
     );
+    const urls = uploadResults.value
+      .filter((item) => item && !item.error && item.url)
+      .map((item) => item.url);
+    if (urls.length && (await tryCopy(urls.join("\n")))) {
+      notify(
+        urls.length === 1
+          ? "已上传并复制链接到剪贴板"
+          : `已上传 ${urls.length} 张图片并复制链接到剪贴板`,
+      );
+    }
     page.value = 1;
     await Promise.all([loadImages(), loadStorages()]);
   } catch (error) {
@@ -324,18 +334,19 @@ function onDrop(event) {
   dragging.value = false;
   upload(event.dataTransfer.files);
 }
-async function copy(value) {
+async function tryCopy(value) {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(value);
-    } else {
-      throw new Error("Clipboard API unavailable");
+      return true;
     }
-  } catch {
-    if (!copyWithFallback(value)) {
-      notify("复制失败，请手动选择链接复制", true);
-      return;
-    }
+  } catch {}
+  return copyWithFallback(value);
+}
+async function copy(value) {
+  if (!(await tryCopy(value))) {
+    notify("复制失败，请手动选择链接复制", true);
+    return;
   }
   copied.value = value;
   setTimeout(() => {
