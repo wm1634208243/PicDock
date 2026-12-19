@@ -318,4 +318,25 @@ describe("PicDock admin UI", () => {
     expect(wrapper.get(".image-grid").attributes("data-fit")).toBe("contain");
     wrapper.unmount();
   });
+
+  test("opens top-right skin popover and updates skin, view, size, and fit", async () => {
+    mockApi(signedInHandlers());
+    const wrapper = await mountApp();
+    await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
+    const popover = wrapper.get("[aria-label='皮肤与外观']");
+    const radios = popover.findAll("[aria-label='快捷皮肤选择'] button[role='radio']");
+    expect(radios.length).toBe(6);
+    await radios[3].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("dense");
+    await popover.get("input[aria-label='快捷缩略图大小']").setValue("260");
+    expect(window.localStorage.getItem("picdock-grid-size")).toBe("260");
+    await popover.findAll("[aria-label='快捷填充方式'] button")[1].trigger("click");
+    expect(window.localStorage.getItem("picdock-grid-fit")).toBe("contain");
+    await popover.findAll("[aria-label='快捷视图切换'] button")[1].trigger("click");
+    expect(window.localStorage.getItem("picdock-view-mode")).toBe("table");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(wrapper.find("[aria-label='皮肤与外观']").exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

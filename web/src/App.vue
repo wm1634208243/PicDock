@@ -9,7 +9,6 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
-  Palette,
   Settings,
   Trash2,
 } from "@lucide/vue";
@@ -26,8 +25,9 @@ import ImageModal from "./components/ImageModal.vue";
 import PasswordModal from "./components/PasswordModal.vue";
 import ConfirmModal from "./components/ConfirmModal.vue";
 import ToastStack from "./components/ToastStack.vue";
+import SkinPopover from "./components/SkinPopover.vue";
 import { api } from "./lib/api.js";
-import { applyTheme, initTheme, prefs, setPref, THEME_OPTIONS } from "./lib/prefs.js";
+import { applyTheme, initTheme, prefs } from "./lib/prefs.js";
 
 const booting = ref(true);
 const authenticated = ref(false);
@@ -59,6 +59,7 @@ const previewList = ref([]);
 const previewTrashed = ref(false);
 
 const showPasswordModal = ref(false);
+const showSkinPopover = ref(false);
 const confirmation = ref(null);
 const confirming = ref(false);
 
@@ -273,6 +274,10 @@ function onKeydown(event) {
     }
     if (showPasswordModal.value) {
       showPasswordModal.value = false;
+      return;
+    }
+    if (showSkinPopover.value) {
+      showSkinPopover.value = false;
     }
   }
   if (previewImage.value && !confirmation.value) {
@@ -437,18 +442,10 @@ onUnmounted(() => {
           <span class="topbar-title">{{ sectionTitles[section] }}</span>
         </div>
         <div class="topbar-right">
-          <label class="skin-select-wrap" title="切换界面皮肤">
-            <Palette :size="14" />
-            <select
-              :value="prefs.theme"
-              aria-label="切换皮肤"
-              @change="setPref('theme', $event.target.value)"
-            >
-              <option v-for="opt in THEME_OPTIONS" :key="opt.id" :value="opt.id">
-                {{ opt.label }}
-              </option>
-            </select>
-          </label>
+          <SkinPopover
+            v-model:open="showSkinPopover"
+            @open-settings="navigate('settings')"
+          />
           <button
             type="button"
             class="btn-icon"
