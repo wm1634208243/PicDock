@@ -408,12 +408,12 @@ async function runMigrate() {
           <X :size="18" />
         </button>
       </div>
-      <form @submit.prevent="saveStorage">
+      <form autocomplete="off" @submit.prevent="saveStorage">
         <div class="modal-body">
           <div class="form-grid-2">
             <label class="field">
               <span class="field-label">名称</span>
-              <input v-model="form.name" class="input" placeholder="例如：博客图片" required maxlength="120" />
+              <input v-model="form.name" class="input" placeholder="例如：博客图片" required maxlength="120" autocomplete="off" />
             </label>
             <label class="field">
               <span class="field-label">存储类型</span>
@@ -438,6 +438,7 @@ async function runMigrate() {
                   :placeholder="kindHints.repoPlaceholder"
                   :disabled="lockedBucketPrefix"
                   required
+                  autocomplete="off"
                 />
               </label>
               <label class="field">
@@ -446,6 +447,7 @@ async function runMigrate() {
                   v-model="form.config.region"
                   class="input mono"
                   :placeholder="kindHints.regionPlaceholder"
+                  autocomplete="off"
                 />
               </label>
             </div>
@@ -457,6 +459,7 @@ async function runMigrate() {
                 class="input mono"
                 placeholder="images/blog"
                 :disabled="lockedBucketPrefix"
+                autocomplete="off"
               />
               <span v-if="lockedBucketPrefix" class="field-help">
                 该存储下已有图片记录，仓库与路径前缀已锁定以保护历史直链。
@@ -466,12 +469,17 @@ async function runMigrate() {
             <label class="field">
               <span class="field-label">{{ kindHints.tokenLabel }}</span>
               <input
+                :key="'git-token-' + form.kind"
                 v-model="form.config.secret_key"
                 class="input"
                 type="password"
+                :name="'storage_token_' + form.kind"
                 :placeholder="editing ? '留空保留原令牌' : kindHints.tokenLabel"
                 :required="!editing"
-                autocomplete="off"
+                autocomplete="new-password"
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-form-type="other"
               />
               <span class="field-help">{{ kindHints.tokenHelp }}</span>
             </label>
@@ -553,12 +561,17 @@ async function runMigrate() {
               <label class="field">
                 <span class="field-label">{{ kindHints.skLabel }}</span>
                 <input
+                  :key="'obj-secret-' + form.kind"
                   v-model="form.config.secret_key"
                   class="input"
                   type="password"
+                  :name="'storage_secret_' + form.kind"
                   :placeholder="editing ? '留空保留原密钥' : kindHints.skLabel"
                   :required="!editing"
-                  autocomplete="off"
+                  autocomplete="new-password"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  data-form-type="other"
                 />
               </label>
             </div>
