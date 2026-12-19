@@ -63,6 +63,7 @@ const serverSettings = ref({
 const galleryReloadKey = ref(0);
 const trashReloadKey = ref(0);
 const initialAlbumId = ref("");
+const initialGuideTab = ref("connect");
 
 const previewImage = ref(null);
 const previewList = ref([]);
@@ -254,6 +255,12 @@ function navigate(target) {
 function openAlbum(albumId) {
   initialAlbumId.value = albumId;
   section.value = "images";
+  mobileNav.value = false;
+}
+
+function openDocs(tab = "theme-docs") {
+  initialGuideTab.value = tab;
+  section.value = "guide";
   mobileNav.value = false;
 }
 
@@ -663,8 +670,10 @@ onUnmounted(() => {
           v-else-if="section === 'guide'"
           :public-url="sessionInfo.public_url"
           :storages="storages"
+          :initial-tab="initialGuideTab"
           @navigate="navigate"
           @notify="notify"
+          @clear-initial-tab="initialGuideTab = 'connect'"
         />
 
         <PublicGalleryView
@@ -672,6 +681,7 @@ onUnmounted(() => {
           :server-settings="serverSettings"
           :albums="albums"
           @settings-updated="(val) => (serverSettings = val)"
+          @open-docs="openDocs"
           @ask="ask"
           @notify="notify"
         />
@@ -683,6 +693,7 @@ onUnmounted(() => {
           @settings-updated="(val) => (serverSettings = val)"
           @open-password="showPasswordModal = true"
           @open-studio="openSkinStudio"
+          @open-docs="openDocs"
           @delete-skin="deleteSkin"
           @notify="notify"
         />
@@ -724,6 +735,7 @@ onUnmounted(() => {
     :initial-tab="skinStudioTab"
     @close="showSkinStudio = false"
     @saved="onSkinSaved"
+    @open-docs="openDocs"
     @notify="notify"
   />
 

@@ -19,7 +19,7 @@ const props = defineProps({
   serverSettings: { type: Object, required: true },
   albums: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["settings-updated", "ask", "notify"]);
+const emit = defineEmits(["settings-updated", "open-docs", "ask", "notify"]);
 
 const themes = ref([]);
 const loading = ref(false);
@@ -232,14 +232,13 @@ async function saveThemeConfig() {
       <p>管理后台固定在 <code>/admin/</code>（始终锁定内置安全前端），公开画廊运行在 <code>/</code> 并支持热插拔完整前端 SPA 主题包。</p>
     </div>
     <div class="page-header-actions">
-      <a
-        href="https://github.com/wm1634208243/PicDock/blob/main/docs/theme-development.md"
-        target="_blank"
-        rel="noopener noreferrer"
+      <button
+        type="button"
         class="btn btn-ghost btn-sm"
+        @click="$emit('open-docs', 'theme-docs')"
       >
         开发文档
-      </a>
+      </button>
       <a
         v-if="form.public_gallery_enabled"
         href="/"

@@ -11,6 +11,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY docs/ ./docs/
+COPY picgo-plugin-picdock/ ./picgo-plugin-picdock/
 COPY --from=web /src/internal/web/assets ./internal/web/assets
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/picdock ./cmd/picdock
 

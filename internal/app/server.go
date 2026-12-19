@@ -254,6 +254,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/spa-themes/delete", s.wrap(s.admin(s.deleteSPATheme)))
 	mux.HandleFunc("GET /api/spa-themes/preview/{short}/{path...}", s.wrap(s.serveSPAThemePreview))
 	mux.HandleFunc("GET /api/spa-themes/template", s.wrap(s.admin(s.downloadSPAThemeTemplate)))
+	mux.HandleFunc("GET /api/guide/picgo-plugin", s.wrap(s.admin(s.downloadPicGoPlugin)))
+	mux.HandleFunc("GET /api/docs/theme-development", s.wrap(s.admin(s.serveThemeDocs)))
 	mux.HandleFunc("GET /api/public/site", s.wrap(s.publicSiteInfo))
 	mux.HandleFunc("GET /api/public/albums", s.wrap(s.publicAlbums))
 	mux.HandleFunc("GET /api/public/images", s.wrap(s.publicImages))

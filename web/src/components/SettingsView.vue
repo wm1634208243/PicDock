@@ -33,6 +33,7 @@ const emit = defineEmits([
   "settings-updated",
   "open-password",
   "open-studio",
+  "open-docs",
   "delete-skin",
   "notify",
 ]);
@@ -133,7 +134,7 @@ async function saveServerSettings() {
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px">
           <div class="setting-info">
             <strong>自定义后台皮肤与主题包</strong>
-            <span>支持调整布局/字体/密度/毛玻璃质感、上传 <code>.zip</code> 皮肤包（清单、CSS、预览图、壁纸与字体）或从 GitHub 安装（<a href="https://github.com/wm1634208243/PicDock/blob/main/docs/theme-development.md" target="_blank" rel="noopener noreferrer">开发文档</a>）。</span>
+            <span>支持调整布局/字体/密度/毛玻璃质感、上传 <code>.zip</code> 皮肤包（清单、CSS、预览图、壁纸与字体）或从 GitHub 安装（<button type="button" class="btn-link" style="padding: 0; font-size: 12px" @click="$emit('open-docs', 'theme-docs')">查看开发文档</button>）。</span>
           </div>
           <div class="toolbar-group">
             <button type="button" class="btn btn-primary btn-sm" @click="$emit('open-studio', null, 'studio')">

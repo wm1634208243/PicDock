@@ -727,4 +727,46 @@ func TestPublicSPAInjection(t *testing.T) {
 	}
 }
 
+func TestEmbeddedGuideAssets(t *testing.T) {
+	srv := &Server{cfg: Config{PublicURL: "https://img.example.com"}}
+	// Test PicGo plugin zip download.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/guide/picgo-plugin", nil)
+	if err := srv.downloadPicGoPlugin(rec, req); err != nil {
+		t.Fatalf("downloadPicGoPlugin failed: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatalf("invalid plugin zip: %v", err)
+	}
+	found := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		found[f.Name] = string(b)
+	}
+	if found["picgo-plugin-picdock/package.json"] == "" || found["picgo-plugin-picdock/index.js"] == "" {
+		t.Fatalf("missing plugin files in zip: %v", found)
+	}
+	if !strings.Contains(found["picgo-plugin-picdock/README.txt"], "https://img.example.com") {
+		t.Fatalf("expected PUBLIC_URL pre-filled in README.txt, got: %s", found["picgo-plugin-picdock/README.txt"])
+	}
+
+	// Test embedded theme docs (zh & en).
+	for _, lang := range []string{"zh", "en"} {
+		docRec := httptest.NewRecorder()
+		docReq := httptest.NewRequest("GET", "/api/docs/theme-development?lang="+lang, nil)
+		if err := srv.serveThemeDocs(docRec, docReq); err != nil {
+			t.Fatalf("serveThemeDocs(%s) failed: %v", lang, err)
+		}
+		if !strings.Contains(docRec.Body.String(), "picdock-spa-theme.json") {
+			t.Fatalf("expected manifest docs in lang=%s", lang)
+		}
+	}
+}
+
 

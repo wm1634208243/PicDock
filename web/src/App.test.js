@@ -523,4 +523,36 @@ describe("PicDock admin UI", () => {
     expect(spaSaveCalls).toEqual([{ short: "default", data: { columns: "3" } }]);
     wrapper.unmount();
   });
+
+  test("offers direct PicGo plugin download and renders embedded theme docs inside GuideView", async () => {
+    mockApi(
+      signedInHandlers({
+        "docs/theme-development?lang=zh": () =>
+          success({
+            lang: "zh",
+            filename: "theme-development.md",
+            content: "# PicDock 主题开发文档\n\n> 隔离原则\n\n```json\n{\"short\":\"demo\"}\n```\n",
+          }),
+        "spa-themes/list": () => success([]),
+      }),
+    );
+    const wrapper = await mountApp();
+
+    await navButton(wrapper, "接入指南").trigger("click");
+    await flushPromises();
+    const dlLink = wrapper.get("a[href='/api/guide/picgo-plugin']");
+    expect(dlLink.text()).toContain("下载 PicGo 插件");
+
+    await wrapper.findAll("[aria-label='指南标签页'] button[role='tab']")[1].trigger("click");
+    expect(wrapper.text()).toContain("/api/public/images");
+
+    // Jump straight from Public Gallery into in-app theme docs tab.
+    await navButton(wrapper, "公开画廊").trigger("click");
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text().trim() === "开发文档").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("PicDock 主题开发文档");
+    expect(wrapper.text()).toContain('{"short":"demo"}');
+    wrapper.unmount();
+  });
 });

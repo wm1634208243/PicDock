@@ -1881,4 +1881,80 @@ html[data-surface="glass"] .sidebar {
   }
 }
 
+/* In-app Guide & Developer Docs Reader */
+.doc-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.doc-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.doc-content h1 {
+  font-size: 20px;
+  color: var(--ink);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.doc-content h2 {
+  font-size: 16.5px;
+  color: var(--ink);
+  margin-top: 8px;
+}
+
+.doc-content h3 {
+  font-size: 14.5px;
+  color: var(--ink);
+  margin-top: 4px;
+}
+
+.doc-content hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 6px 0;
+}
+
+.doc-content blockquote {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-subtle);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px;
+}
+
+.doc-content ul {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doc-content code {
+  font-size: 12.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--ink);
+}
+
+.doc-content .code-block pre {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+
 
