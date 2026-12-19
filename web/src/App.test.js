@@ -650,4 +650,64 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain('{"short":"demo"}');
     wrapper.unmount();
   });
+
+  test("supports GitHub and Gitee repository storage kinds in StoragesView", async () => {
+    const createCalls = [];
+    mockApi(
+      signedInHandlers({
+        "storages/list": () =>
+          success([
+            sampleStorage,
+            {
+              id: "22222222-2222-4222-8222-222222222222",
+              name: "GH 图床",
+              kind: "github",
+              is_default: false,
+              image_count: 3,
+              trash_count: 0,
+              total_bytes: 4096,
+              trash_bytes: 0,
+              config: { bucket: "alice/pics", region: "img-branch", prefix: "blog" },
+            },
+          ]),
+        "storages/create": (body) => {
+          createCalls.push(body);
+          return success({ id: "33333333-3333-4333-8333-333333333333" }, 201);
+        },
+      }),
+    );
+    const wrapper = await mountApp();
+    await navButton(wrapper, "存储空间").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("GitHub 仓库");
+    expect(wrapper.text()).toContain("alice/pics");
+    expect(wrapper.text()).toContain("img-branch");
+
+    await wrapper.findAll("button").find((b) => b.text().includes("添加存储")).trigger("click");
+    const modal = wrapper.get("[aria-label='添加存储']");
+    const kindSelect = modal.findAll("select")[0];
+    await kindSelect.setValue("gitee");
+    expect(modal.text()).toContain("仓库（owner/repo）");
+    expect(modal.text()).toContain("私人令牌（Access Token）");
+
+    const inputs = modal.findAll("input");
+    await inputs[0].setValue("Gitee 图床");
+    await inputs[1].setValue("bob/pics");
+    await inputs[2].setValue("master");
+    await inputs[3].setValue("images");
+    await inputs[4].setValue("gitee-secret-token");
+    await modal.get("form").trigger("submit");
+    await flushPromises();
+    expect(createCalls[0]).toMatchObject({
+      name: "Gitee 图床",
+      kind: "gitee",
+      config: {
+        bucket: "bob/pics",
+        region: "master",
+        prefix: "images",
+        secret_key: "gitee-secret-token",
+      },
+    });
+    wrapper.unmount();
+  });
 });

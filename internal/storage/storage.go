@@ -43,7 +43,7 @@ type Backend struct {
 }
 
 func Validate(kind string, c Config) error {
-	if kind != "local" && kind != "minio" && kind != "s3" && kind != "oss" {
+	if kind != "local" && kind != "minio" && kind != "s3" && kind != "oss" && !isGitKind(kind) {
 		return errors.New("unsupported storage type")
 	}
 	if c.Prefix != "" {
@@ -61,6 +61,9 @@ func Validate(kind string, c Config) error {
 	}
 	if kind == "local" {
 		return nil
+	}
+	if isGitKind(kind) {
+		return validateGitConfig(kind, c)
 	}
 	if c.Bucket == "" || c.AccessKey == "" || c.SecretKey == "" {
 		return errors.New("bucket and credentials are required")
@@ -155,6 +158,8 @@ func (b *Backend) Put(ctx context.Context, key string, r io.Reader, size int64, 
 		return err
 	case "oss":
 		return b.oss.PutObject(key, r, oss.ContentType(contentType), oss.WithContext(ctx))
+	case "github", "gitee":
+		return b.gitPut(ctx, key, r, size)
 	}
 	return errors.New("unsupported storage")
 }
@@ -176,6 +181,8 @@ func (b *Backend) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 		return obj, nil
 	case "oss":
 		return b.oss.GetObject(key, oss.WithContext(ctx))
+	case "github", "gitee":
+		return b.gitOpen(ctx, key)
 	}
 	return nil, errors.New("unsupported storage")
 }
@@ -196,6 +203,8 @@ func (b *Backend) Delete(ctx context.Context, key string) error {
 		return b.s3.RemoveObject(ctx, b.config.Bucket, key, minio.RemoveObjectOptions{})
 	case "oss":
 		return b.oss.DeleteObject(key, oss.WithContext(ctx))
+	case "github", "gitee":
+		return b.gitDelete(ctx, key)
 	}
 	return errors.New("unsupported storage")
 }

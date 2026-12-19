@@ -268,7 +268,7 @@ func (s *Server) probeBackend(ctx context.Context, b *storage.Backend) error {
 	key := ".picdock-check/" + uuid.NewString()
 	data := []byte("PicDock storage check")
 	if err := b.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "text/plain"); err != nil {
-		return problem(502, "storage_write_failed", "写入测试失败，请检查 Endpoint、Bucket 与访问凭证。")
+		return problem(502, "storage_write_failed", "写入测试失败，请检查 Endpoint、Bucket/仓库、分支与访问凭证。")
 	}
 	cleanup := func() error {
 		c, stop := context.WithTimeout(context.Background(), 20*time.Second)
@@ -468,6 +468,14 @@ func translateStorageError(err error) string {
 		return "Endpoint 为必填项"
 	case "endpoint must be an HTTP(S) origin":
 		return "Endpoint 必须是合法的 HTTP(S) 地址（不要带路径）"
+	case "repository must be in owner/repo format":
+		return "仓库地址格式必须为 owner/repo"
+	case "invalid repository name":
+		return "仓库名称不合法"
+	case "access token is required":
+		return "访问令牌（Token）为必填项"
+	case "invalid branch name":
+		return "分支名称不合法"
 	default:
 		return err.Error()
 	}

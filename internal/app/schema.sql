@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS storages (
  id UUID PRIMARY KEY,
  name TEXT NOT NULL UNIQUE,
- kind TEXT NOT NULL CHECK (kind IN ('local','minio','s3','oss')),
+ kind TEXT NOT NULL CHECK (kind IN ('local','minio','s3','oss','github','gitee')),
  config BYTEA NOT NULL,
  is_default BOOLEAN NOT NULL DEFAULT FALSE,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -94,3 +94,6 @@ INSERT INTO settings(key, value) VALUES ('active_public_theme', 'default') ON CO
 INSERT INTO settings(key, value) VALUES ('public_custom_head', '') ON CONFLICT DO NOTHING;
 INSERT INTO settings(key, value) VALUES ('public_custom_body', '') ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT DO NOTHING;
+ALTER TABLE storages DROP CONSTRAINT IF EXISTS storages_kind_check;
+ALTER TABLE storages ADD CONSTRAINT storages_kind_check CHECK (kind IN ('local','minio','s3','oss','github','gitee'));
+INSERT INTO schema_migrations(version) VALUES (6) ON CONFLICT DO NOTHING;

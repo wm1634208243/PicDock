@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import {
   ArrowRightLeft,
   Copy,
+  GitBranch,
   HardDrive,
   LoaderCircle,
   Pencil,
@@ -23,6 +24,8 @@ const KIND_LABELS = {
   minio: "MinIO",
   s3: "Amazon S3 / S3 兼容",
   oss: "阿里云 OSS",
+  github: "GitHub 仓库",
+  gitee: "Gitee 仓库",
 };
 
 const showForm = ref(false);
@@ -52,8 +55,32 @@ const migrating = ref(false);
 const migrateDone = ref(0);
 const migrateTotal = ref(0);
 
+const isGitKind = computed(() => form.kind === "github" || form.kind === "gitee");
+
 const kindHints = computed(() => {
   switch (form.kind) {
+    case "github":
+      return {
+        endpointPlaceholder: "https://api.github.com（官方可留空）",
+        endpointHelp: "默认使用 GitHub 官方 API；仅 GitHub Enterprise 自建实例需要填写。",
+        regionPlaceholder: "main",
+        repoPlaceholder: "owner/repo",
+        tokenLabel: "Personal Access Token（PAT）",
+        tokenHelp: "需要仓库 Contents 读写权限（Fine-grained token 或 classic repo 权限）。",
+        publicPlaceholder: "https://cdn.jsdelivr.net/gh/owner/repo@main",
+        publicHelp: "留空则由服务端代理读取（支持私有库，消耗服务器带宽）；填写后 /i/{file} 重定向到 CDN / raw 地址。注意：Git 删除仅移除最新提交里的文件，历史提交仍占仓库空间。",
+      };
+    case "gitee":
+      return {
+        endpointPlaceholder: "https://gitee.com（官方可留空）",
+        endpointHelp: "默认使用 Gitee 官方 OpenAPI v5；仅自建实例需要填写。",
+        regionPlaceholder: "main（或 master）",
+        repoPlaceholder: "owner/repo",
+        tokenLabel: "私人令牌（Access Token）",
+        tokenHelp: "需在「设置 → 私人令牌」勾选 projects 权限。",
+        publicPlaceholder: "https://gitee.com/owner/repo/raw/main",
+        publicHelp: "留空则由服务端代理读取（推荐：可避免 Gitee 防盗链 403 并支持私有库）；填写后 /i/{file} 会重定向至该地址。注意：Git 删除不会缩小历史体积。",
+      };
     case "minio":
       return {
         endpointPlaceholder: "http://minio:9000",
@@ -275,6 +302,7 @@ async function runMigrate() {
         <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
           <div class="storage-icon">
             <HardDrive v-if="s.kind === 'local'" :size="18" />
+            <GitBranch v-else-if="s.kind === 'github' || s.kind === 'gitee'" :size="18" />
             <Server v-else :size="18" />
           </div>
           <div style="min-width: 0">
@@ -312,10 +340,14 @@ async function runMigrate() {
           <dd>{{ s.trash_count }} 张（{{ formatBytes(s.trash_bytes || 0) }}）</dd>
         </div>
         <div>
-          <dt>{{ s.kind === "local" ? "目录" : "Bucket" }}</dt>
+          <dt>{{ s.kind === "local" ? "目录" : (s.kind === "github" || s.kind === "gitee" ? "仓库" : "Bucket") }}</dt>
           <dd class="mono">
             {{ s.kind === "local" ? "./data/uploads/" + s.id.slice(0, 8) + "…" : s.config?.bucket }}
           </dd>
+        </div>
+        <div v-if="(s.kind === 'github' || s.kind === 'gitee')">
+          <dt>分支</dt>
+          <dd class="mono">{{ s.config?.region || "main" }}</dd>
         </div>
         <div v-if="s.config?.prefix">
           <dt>路径前缀</dt>
@@ -390,11 +422,82 @@ async function runMigrate() {
                 <option value="minio">MinIO</option>
                 <option value="s3">Amazon S3 / S3 兼容</option>
                 <option value="oss">阿里云 OSS</option>
+                <option value="github">GitHub 仓库</option>
+                <option value="gitee">Gitee 仓库</option>
               </select>
             </label>
           </div>
 
-          <template v-if="form.kind !== 'local'">
+          <template v-if="isGitKind">
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">仓库（owner/repo）</span>
+                <input
+                  v-model="form.config.bucket"
+                  class="input mono"
+                  :placeholder="kindHints.repoPlaceholder"
+                  :disabled="lockedBucketPrefix"
+                  required
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">分支（可选，默认 main）</span>
+                <input
+                  v-model="form.config.region"
+                  class="input mono"
+                  :placeholder="kindHints.regionPlaceholder"
+                />
+              </label>
+            </div>
+
+            <label class="field">
+              <span class="field-label">路径前缀（可选）</span>
+              <input
+                v-model="form.config.prefix"
+                class="input mono"
+                placeholder="images/blog"
+                :disabled="lockedBucketPrefix"
+              />
+              <span v-if="lockedBucketPrefix" class="field-help">
+                该存储下已有图片记录，仓库与路径前缀已锁定以保护历史直链。
+              </span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">{{ kindHints.tokenLabel }}</span>
+              <input
+                v-model="form.config.secret_key"
+                class="input"
+                type="password"
+                :placeholder="editing ? '留空保留原令牌' : kindHints.tokenLabel"
+                :required="!editing"
+                autocomplete="off"
+              />
+              <span class="field-help">{{ kindHints.tokenHelp }}</span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">公开访问 / CDN 域名（可选）</span>
+              <input
+                v-model="form.config.public_url"
+                class="input"
+                :placeholder="kindHints.publicPlaceholder"
+              />
+              <span class="field-help">{{ kindHints.publicHelp }}</span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">自定义 API Endpoint（可选）</span>
+              <input
+                v-model="form.config.endpoint"
+                class="input"
+                :placeholder="kindHints.endpointPlaceholder"
+              />
+              <span class="field-help">{{ kindHints.endpointHelp }}</span>
+            </label>
+          </template>
+
+          <template v-else-if="form.kind !== 'local'">
             <label class="field">
               <span class="field-label">Endpoint</span>
               <input
