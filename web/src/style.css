@@ -2047,6 +2047,11 @@ html[data-theme="dark"] .image-extension,
 html[data-theme="dark"] .image-open {
   display: none;
 }
+html[data-theme="dark"] .login-card {
+  padding: 36px 32px;
+  border: 1px solid #2a2a2a;
+  border-radius: var(--radius-lg);
+}
 html[data-theme="dark"] .login-card,
 html[data-theme="dark"] .modal,
 html[data-theme="dark"] .guide-card,
@@ -2357,6 +2362,12 @@ html[data-theme="photo"] .login-page {
   background:
     radial-gradient(circle at 20% 20%, #3a2a22, transparent 40%),
     #101010;
+}
+html[data-theme="photo"] .login-card {
+  padding: 36px 32px;
+  border: 1px solid #333;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
 }
 html[data-theme="photo"] .login-card,
 html[data-theme="photo"] .modal,
