@@ -1201,36 +1201,6 @@
   line-height: 1.35;
 }
 
-/* Pure visual polish per skin (zero layout changes) */
-html[data-theme="photo"] body {
-  background:
-    radial-gradient(circle at 14% 12%, rgba(92, 62, 46, 0.34), transparent 42%),
-    radial-gradient(circle at 88% 84%, rgba(56, 48, 42, 0.22), transparent 46%),
-    #101010;
-  background-attachment: fixed;
-}
-
-html[data-theme="magazine"] .card,
-html[data-theme="magazine"] .image-card,
-html[data-theme="magazine"] .upload-panel {
-  border-color: #1a1a1a;
-}
-
-html[data-theme="magazine"] .page-header h1 {
-  font-size: 28px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-html[data-theme="dense"] .page {
-  gap: 14px;
-  padding: 18px 20px;
-}
-
-html[data-theme="dense"] .stat-card {
-  padding: 10px 14px;
-}
-
 /* Custom skin wallpaper layer */
 .skin-wallpaper {
   position: fixed;

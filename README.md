@@ -8,11 +8,15 @@
 
 ![PicDock 管理后台 · 杂志风皮肤](docs/screenshots/gallery-magazine.png)
 
-| 照片优先（暗色 + 快捷皮肤面板） | 无遮罩停靠主题工坊（实时预览顶栏与毛玻璃） |
+| 浅色产品（悬浮圆角侧栏 + 胶囊控件） | 深色工作台（极黑窄侧栏 + 非对称摄影墙） |
 | --- | --- |
-| ![照片优先与快捷皮肤面板](docs/screenshots/gallery-photo-popover.png) | ![无遮罩停靠主题工坊](docs/screenshots/skin-studio-drawer.png) |
-| **公开画廊 SPA（瀑布流 / 相册筛选）** | **接入指南与内嵌文档（直下 PicGo 插件）** |
-| ![公开画廊 SPA](docs/screenshots/public-gallery.png) | ![接入指南与内嵌文档](docs/screenshots/guide-docs.png) |
+| ![浅色产品](docs/screenshots/gallery-soft.png) | ![深色工作台](docs/screenshots/gallery-dark.png) |
+| **紧凑后台（深蓝侧栏 + 高密度行表）** | **照片优先（毛玻璃顶栏 + 拼图墙 + 皮肤面板）** |
+| ![紧凑后台](docs/screenshots/gallery-dense.png) | ![照片优先与快捷皮肤面板](docs/screenshots/gallery-photo-popover.png) |
+| **无遮罩停靠主题工坊（实时预览顶栏与毛玻璃）** | **公开画廊 SPA（瀑布流 / 相册筛选）** |
+| ![无遮罩停靠主题工坊](docs/screenshots/skin-studio-drawer.png) | ![公开画廊 SPA](docs/screenshots/public-gallery.png) |
+| **接入指南与内嵌文档（直下 PicGo 插件）** | |
+| ![接入指南与内嵌文档](docs/screenshots/guide-docs.png) | |
 
 ## 功能
 

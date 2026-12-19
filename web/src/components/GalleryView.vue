@@ -643,6 +643,7 @@ onUnmounted(() => {
     class="image-grid"
     :data-fit="prefs.gridFit"
     :data-compact="prefs.gridSize <= 160 ? 'true' : null"
+    :data-custom-size="prefs.gridSize !== 220 ? 'true' : null"
     :style="{ '--grid-min': prefs.gridSize + 'px' }"
   >
     <article

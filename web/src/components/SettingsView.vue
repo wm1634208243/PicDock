@@ -108,7 +108,7 @@ async function saveServerSettings() {
       <div class="field">
         <div class="setting-info">
           <strong>界面皮肤</strong>
-          <span>完整保留 5 套原创皮肤（杂志风、浅色产品、深色工作台、紧凑后台、照片优先）及跟随系统；只改变视觉风格，不影响页面布局。</span>
+          <span>5 套内置皮肤各具独立排版、导航形态与视觉风格（杂志风顶置报刊导航、浅色产品悬浮圆角侧栏、深色工作台非对称摄影墙、紧凑后台高密度行表、照片优先毛玻璃拼图墙），支持跟随系统。</span>
         </div>
         <div class="skin-grid" role="radiogroup" aria-label="界面皮肤" style="margin-top: 8px">
           <button

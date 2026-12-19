@@ -8,11 +8,15 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 
 ![PicDock Admin Console · Magazine Skin](docs/screenshots/gallery-magazine.png)
 
-| Photo Dark Skin & Quick Appearance Popover | Non-blocking Docked Theme Studio (Topbar & Glass) |
+| Soft Product (Floating Sidebar & Pill Controls) | Dark Workbench (Slim Sidebar & Hero Photo Wall) |
 | --- | --- |
-| ![Photo skin and appearance popover](docs/screenshots/gallery-photo-popover.png) | ![Docked theme studio drawer](docs/screenshots/skin-studio-drawer.png) |
-| **Public Gallery SPA (Masonry & Album Filter)** | **Integration Guide & In-App Docs (PicGo Plugin Download)** |
-| ![Public gallery SPA](docs/screenshots/public-gallery.png) | ![Integration guide and docs](docs/screenshots/guide-docs.png) |
+| ![Soft product skin](docs/screenshots/gallery-soft.png) | ![Dark workbench skin](docs/screenshots/gallery-dark.png) |
+| **Dense Admin (Navy Sidebar & Compact Rows)** | **Photo-first (Frosted Topbar, Mosaic & Popover)** |
+| ![Dense admin skin](docs/screenshots/gallery-dense.png) | ![Photo skin and appearance popover](docs/screenshots/gallery-photo-popover.png) |
+| **Non-blocking Docked Theme Studio (Topbar & Glass)** | **Public Gallery SPA (Masonry & Album Filter)** |
+| ![Docked theme studio drawer](docs/screenshots/skin-studio-drawer.png) | ![Public gallery SPA](docs/screenshots/public-gallery.png) |
+| **Integration Guide & In-App Docs (PicGo Download)** | |
+| ![Integration guide and docs](docs/screenshots/guide-docs.png) | |
 
 ## Features
 
