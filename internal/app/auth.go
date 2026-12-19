@@ -70,15 +70,15 @@ func (s *Server) allowLogin(ip string) bool {
 
 func (s *Server) checkOrigin(r *http.Request) error {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		return problem(403, "invalid_origin", "Cross-site requests are not allowed")
+		return problem(403, "invalid_origin", "拒绝跨站请求。请直接通过 "+s.cfg.PublicURL+" 打开本站点后重试。")
 	}
 	if origin := r.Header.Get("Origin"); origin != "" && origin != s.cfg.PublicURL {
-		return problem(403, "invalid_origin", "Request origin does not match PUBLIC_URL")
+		return problem(403, "invalid_origin", "当前访问地址（"+origin+"）与 .env 中的 PUBLIC_URL（"+s.cfg.PublicURL+"）不一致，请修改 PUBLIC_URL 并重启服务。")
 	}
 	if ref := r.Referer(); ref != "" {
 		u, err := url.Parse(ref)
 		if err != nil || u.Scheme+"://"+u.Host != s.cfg.PublicURL {
-			return problem(403, "invalid_origin", "Invalid request origin")
+			return problem(403, "invalid_origin", "请求来源与 .env 中的 PUBLIC_URL（"+s.cfg.PublicURL+"）不一致，请检查协议、域名或 IP 及端口是否匹配。")
 		}
 	}
 	return nil
