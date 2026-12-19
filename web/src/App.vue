@@ -326,14 +326,41 @@ function onDrop(event) {
 }
 async function copy(value) {
   try {
-    await navigator.clipboard.writeText(value);
-    copied.value = value;
-    setTimeout(() => {
-      copied.value = "";
-    }, 2000);
-    notify("已复制到剪贴板");
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+    } else {
+      throw new Error("Clipboard API unavailable");
+    }
   } catch {
-    notify("复制失败，请手动选择链接复制", true);
+    if (!copyWithFallback(value)) {
+      notify("复制失败，请手动选择链接复制", true);
+      return;
+    }
+  }
+  copied.value = value;
+  setTimeout(() => {
+    copied.value = "";
+  }, 2000);
+  notify("已复制到剪贴板");
+}
+function copyWithFallback(value) {
+  try {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-9999px";
+    area.style.opacity = "0";
+    const host = document.activeElement?.closest("dialog") || document.body;
+    host.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, value.length);
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
   }
 }
 function bytes(value) {
