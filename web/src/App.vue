@@ -75,6 +75,26 @@ const passwordForm = reactive({
   confirm_password: "",
 });
 const copied = ref("");
+const AUTO_COPY_KEY = "picdock-auto-copy";
+const AUTO_COPY_MODES = ["all", "single", "off"];
+function readStoredAutoCopy() {
+  try {
+    const stored = localStorage.getItem(AUTO_COPY_KEY);
+    if (AUTO_COPY_MODES.includes(stored)) return stored;
+  } catch {
+    /* localStorage may be unavailable */
+  }
+  return "all";
+}
+const autoCopyMode = ref(readStoredAutoCopy());
+function setAutoCopyMode(mode) {
+  autoCopyMode.value = mode;
+  try {
+    localStorage.setItem(AUTO_COPY_KEY, mode);
+  } catch {
+    /* localStorage may be unavailable */
+  }
+}
 const confirmation = ref(null);
 const confirming = ref(false);
 const THEME_KEY = "picdock-admin-theme";
@@ -311,10 +331,13 @@ async function upload(files) {
     await Promise.all(
       Array.from({ length: Math.min(3, list.length) }, uploadNext),
     );
+    const shouldAutoCopy =
+      autoCopyMode.value === "all" ||
+      (autoCopyMode.value === "single" && list.length === 1);
     const urls = uploadResults.value
       .filter((item) => item && !item.error && item.url)
       .map((item) => item.url);
-    if (urls.length && (await tryCopy(urls.join("\n")))) {
+    if (shouldAutoCopy && urls.length && (await tryCopy(urls.join("\n")))) {
       notify(
         urls.length === 1
           ? "已上传并复制链接到剪贴板"
@@ -777,21 +800,36 @@ onUnmounted(() => {
               <p>
                 支持 JPG、PNG、GIF、WebP，单张最大 {{ info.max_upload_mb }} MB
               </p>
-              <div class="upload-storage">
-                <ThemeIcon name="storage" :theme="theme" :size="13" /><label for="upload-storage"
-                  >上传至</label
-                ><select
-                  id="upload-storage"
-                  v-model="uploadStorage"
-                  :disabled="uploading"
-                >
-                  <option value="">
-                    默认存储 · {{ defaultStorage?.name }}
-                  </option>
-                  <option v-for="s in storages" :key="s.id" :value="s.id">
-                    {{ s.name }}
-                  </option>
-                </select>
+              <div class="upload-options">
+                <div class="upload-storage">
+                  <ThemeIcon name="storage" :theme="theme" :size="13" /><label for="upload-storage"
+                    >上传至</label
+                  ><select
+                    id="upload-storage"
+                    v-model="uploadStorage"
+                    :disabled="uploading"
+                  >
+                    <option value="">
+                      默认存储 · {{ defaultStorage?.name }}
+                    </option>
+                    <option v-for="s in storages" :key="s.id" :value="s.id">
+                      {{ s.name }}
+                    </option>
+                  </select>
+                </div>
+                <div class="upload-storage">
+                  <Copy :size="13" /><label for="upload-auto-copy"
+                    >自动复制</label
+                  ><select
+                    id="upload-auto-copy"
+                    :value="autoCopyMode"
+                    @change="setAutoCopyMode($event.target.value)"
+                  >
+                    <option value="all">上传后自动复制</option>
+                    <option value="single">仅单张时复制</option>
+                    <option value="off">关闭</option>
+                  </select>
+                </div>
               </div>
             </div>
             <button
