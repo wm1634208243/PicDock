@@ -1143,6 +1143,7 @@ onUnmounted(() => {
           <div class="library-stage">
             <div class="library-main">
               <div v-if="images.length" class="dense-table-head" aria-hidden="true">
+                <span class="dense-head-check"></span>
                 <span>预览</span>
                 <span>文件名</span>
                 <span>尺寸</span>
