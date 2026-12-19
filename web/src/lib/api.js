@@ -1,0 +1,165 @@
+export async function api(path, body = {}) {
+  const isForm = body instanceof FormData;
+  const response = await fetch("/api/" + path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: isForm ? {} : { "Content-Type": "application/json" },
+    body: isForm ? body : JSON.stringify(body),
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(`请求失败（HTTP ${response.status}）`);
+  }
+  if (!response.ok || !result.success) {
+    const err = new Error(result.error?.message || "请求失败，请重试");
+    err.status = response.status;
+    err.code = result.error?.code || "";
+    throw err;
+  }
+  return result.data;
+}
+
+export function uploadWithProgress(formData, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload");
+    xhr.withCredentials = true;
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    });
+    xhr.addEventListener("load", () => {
+      let result;
+      try {
+        result = JSON.parse(xhr.responseText);
+      } catch {
+        reject(new Error(`上传失败（HTTP ${xhr.status}）`));
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && result.success) {
+        resolve(result.data);
+      } else {
+        const err = new Error(result.error?.message || "上传失败，请重试");
+        err.status = xhr.status;
+        err.code = result.error?.code || "";
+        reject(err);
+      }
+    });
+    xhr.addEventListener("error", () => reject(new Error("网络错误，上传中断")));
+    xhr.addEventListener("abort", () => reject(new Error("上传已取消")));
+    xhr.send(formData);
+  });
+}
+
+function copyWithFallback(value) {
+  try {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-9999px";
+    area.style.opacity = "0";
+    const host = document.activeElement?.closest("[role='dialog']") || document.body;
+    host.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, value.length);
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function tryCopy(value) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    /* fallback below */
+  }
+  return copyWithFallback(value);
+}
+
+export function formatBytes(value) {
+  const n = Number(value) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
+  return `${(n / 1073741824).toFixed(2)} GB`;
+}
+
+export function formatDate(value, emptyLabel = "尚未使用") {
+  if (!value) return emptyLabel;
+  return new Intl.DateTimeFormat("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+export function byteLength(str) {
+  return new TextEncoder().encode(str || "").length;
+}
+
+export function buildCopyText(image, format = "url", customTemplate = "![{alt}]({url})") {
+  if (!image) return "";
+  const url = image.url || "";
+  const name = image.filename || "image";
+  const alt = (image.alt && image.alt.trim()) || name;
+  switch (format) {
+    case "markdown":
+      return image.markdown || `![${alt}](${url})`;
+    case "html":
+      return image.html || `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" />`;
+    case "bbcode":
+      return image.bbcode || `[img]${url}[/img]`;
+    case "custom":
+      return (customTemplate || "![{alt}]({url})")
+        .replaceAll("{url}", url)
+        .replaceAll("{name}", name)
+        .replaceAll("{alt}", alt);
+    case "url":
+    default:
+      return url;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export async function convertToWebP(file, quality = 0.82) {
+  if (!file || !file.type) return file;
+  if (!["image/jpeg", "image/png"].includes(file.type)) return file;
+  if (typeof createImageBitmap !== "function" || typeof document === "undefined") {
+    return file;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0);
+    if (bitmap.close) bitmap.close();
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob(resolve, "image/webp", Math.min(1, Math.max(0.4, quality))),
+    );
+    if (!blob || blob.size >= file.size) return file;
+    const base = file.name.replace(/\.[^.]+$/, "") || "image";
+    return new File([blob], base + ".webp", { type: "image/webp" });
+  } catch {
+    return file;
+  }
+}

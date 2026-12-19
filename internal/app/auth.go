@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -13,6 +14,31 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+type tokenStorageKey struct{}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	remote := net.ParseIP(host)
+	// Trust forwarding headers only when the direct peer is loopback or private (reverse proxy).
+	if remote != nil && (remote.IsLoopback() || remote.IsPrivate()) {
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if ip := net.ParseIP(xri); ip != nil {
+				return ip.String()
+			}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			if ip := net.ParseIP(strings.TrimSpace(parts[0])); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	return host
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := s.checkOrigin(r); err != nil {
 		return err
@@ -24,9 +50,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := clientIP(r)
 	if !s.allowLogin(ip) {
-		return problem(429, "rate_limited", "Too many login attempts. Try again in 15 minutes.")
+		return problem(429, "rate_limited", "登录尝试次数过多，请 15 分钟后再试。")
 	}
 	var hash string
 	err := s.db.QueryRow(r.Context(), "SELECT password_hash FROM admins WHERE username=$1", req.Username).Scan(&hash)
@@ -37,7 +63,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		hash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil || errors.Is(err, pgx.ErrNoRows) {
-		return problem(401, "invalid_credentials", "Invalid username or password")
+		return problem(401, "invalid_credentials", "用户名或密码错误")
 	}
 	secret := randomSecret()
 	if _, err := s.db.Exec(r.Context(), "INSERT INTO sessions(hash,username,expires_at) VALUES ($1,$2,$3)", tokenHash(secret), req.Username, time.Now().Add(24*time.Hour)); err != nil {
@@ -91,14 +117,14 @@ func (s *Server) admin(h handler) handler {
 		}
 		cookie, err := r.Cookie("picdock_session")
 		if err != nil {
-			return problem(401, "unauthorized", "Please sign in")
+			return problem(401, "unauthorized", "请先登录")
 		}
 		var exists bool
 		if err := s.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE hash=$1 AND expires_at>NOW())", tokenHash(cookie.Value)).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
-			return problem(401, "unauthorized", "Session expired. Please sign in again.")
+			return problem(401, "unauthorized", "登录已过期，请重新登录。")
 		}
 		return h(w, r)
 	}
@@ -111,14 +137,22 @@ func (s *Server) uploadAuth(h handler) handler {
 			return s.admin(h)(w, r)
 		}
 		if !strings.HasPrefix(auth, "Bearer ") {
-			return problem(401, "invalid_token", "Invalid upload token")
+			return problem(401, "invalid_token", "上传凭证格式无效")
 		}
-		tag, err := s.db.Exec(r.Context(), "UPDATE upload_tokens SET last_used_at=NOW() WHERE hash=$1", tokenHash(strings.TrimPrefix(auth, "Bearer ")))
+		var storageID *string
+		err := s.db.QueryRow(
+			r.Context(),
+			"UPDATE upload_tokens SET last_used_at=NOW() WHERE hash=$1 AND (expires_at IS NULL OR expires_at>NOW()) RETURNING storage_id",
+			tokenHash(strings.TrimPrefix(auth, "Bearer ")),
+		).Scan(&storageID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return problem(401, "invalid_token", "上传凭证无效、已撤销或已过期")
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return problem(401, "invalid_token", "Invalid or revoked upload token")
+		if storageID != nil && *storageID != "" {
+			r = r.WithContext(context.WithValue(r.Context(), tokenStorageKey{}, *storageID))
 		}
 		return h(w, r)
 	}
@@ -134,7 +168,20 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
-	return respond(w, 200, map[string]any{"public_url": s.cfg.PublicURL, "max_upload_mb": s.cfg.MaxUploadBytes / 1024 / 1024})
+	cookie, err := r.Cookie("picdock_session")
+	if err != nil {
+		return problem(401, "unauthorized", "请先登录")
+	}
+	var username string
+	if err := s.db.QueryRow(r.Context(), "SELECT username FROM sessions WHERE hash=$1 AND expires_at>NOW()", tokenHash(cookie.Value)).Scan(&username); err != nil {
+		return problem(401, "unauthorized", "登录已过期，请重新登录。")
+	}
+	return respond(w, 200, map[string]any{
+		"username":      username,
+		"public_url":    s.cfg.PublicURL,
+		"max_upload_mb": s.cfg.MaxUploadBytes / 1024 / 1024,
+		"version":       AppVersion,
+	})
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
@@ -146,25 +193,25 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if len(req.NewPassword) < 12 || len(req.NewPassword) > 72 {
-		return problem(400, "invalid_password", "New password must contain 12–72 bytes")
+		return problem(400, "invalid_password", "新密码长度需为 12–72 字节（中文字符占 3 字节）")
 	}
 	if req.CurrentPassword == req.NewPassword {
-		return problem(400, "invalid_password", "New password must be different from the current password")
+		return problem(400, "invalid_password", "新密码不能与当前密码相同")
 	}
 	cookie, err := r.Cookie("picdock_session")
 	if err != nil {
-		return problem(401, "unauthorized", "Please sign in")
+		return problem(401, "unauthorized", "请先登录")
 	}
 	var username, hash string
 	err = s.db.QueryRow(r.Context(), "SELECT a.username,a.password_hash FROM sessions s JOIN admins a ON a.username=s.username WHERE s.hash=$1 AND s.expires_at>NOW()", tokenHash(cookie.Value)).Scan(&username, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return problem(401, "unauthorized", "Session expired. Please sign in again.")
+		return problem(401, "unauthorized", "登录已过期，请重新登录。")
 	}
 	if err != nil {
 		return err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.CurrentPassword)) != nil {
-		return problem(401, "invalid_credentials", "Invalid username or password")
+		return problem(401, "invalid_credentials", "当前密码错误")
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
@@ -188,14 +235,17 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 }
 
 type tokenView struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	StorageID   *string    `json:"storage_id"`
+	StorageName *string    `json:"storage_name"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	ExpiresAt   *time.Time `json:"expires_at"`
 }
 
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.db.Query(r.Context(), "SELECT id,name,created_at,last_used_at FROM upload_tokens ORDER BY created_at DESC")
+	rows, err := s.db.Query(r.Context(), `SELECT t.id,t.name,t.storage_id,s.name,t.created_at,t.last_used_at,t.expires_at FROM upload_tokens t LEFT JOIN storages s ON s.id=t.storage_id ORDER BY t.created_at DESC`)
 	if err != nil {
 		return err
 	}
@@ -203,7 +253,7 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 	list := []tokenView{}
 	for rows.Next() {
 		var t tokenView
-		if err := rows.Scan(&t.ID, &t.Name, &t.CreatedAt, &t.LastUsedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.StorageID, &t.StorageName, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt); err != nil {
 			return err
 		}
 		list = append(list, t)
@@ -216,20 +266,44 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		Name string `json:"name"`
+		Name        string `json:"name"`
+		StorageID   string `json:"storage_id"`
+		ExpiresDays int    `json:"expires_days"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
 	if !validName(req.Name) {
-		return problem(400, "invalid_name", "Token name must contain 1–120 bytes")
+		return problem(400, "invalid_name", "凭证名称长度需为 1–120 字节")
+	}
+	if req.ExpiresDays < 0 || req.ExpiresDays > 3650 {
+		return problem(400, "invalid_expiry", "有效期需为 0（永不过期）或 1–3650 天")
+	}
+	var storageID *string
+	if req.StorageID != "" {
+		if err := parseID(req.StorageID); err != nil {
+			return err
+		}
+		var exists bool
+		if err := s.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM storages WHERE id=$1)", req.StorageID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return problem(404, "storage_not_found", "绑定的存储空间不存在")
+		}
+		storageID = &req.StorageID
+	}
+	var expiresAt *time.Time
+	if req.ExpiresDays > 0 {
+		t := time.Now().Add(time.Duration(req.ExpiresDays) * 24 * time.Hour)
+		expiresAt = &t
 	}
 	secret := "pd_" + randomSecret()
 	id := uuid.NewString()
-	if _, err := s.db.Exec(r.Context(), "INSERT INTO upload_tokens(id,name,hash) VALUES ($1,$2,$3)", id, strings.TrimSpace(req.Name), tokenHash(secret)); err != nil {
+	if _, err := s.db.Exec(r.Context(), "INSERT INTO upload_tokens(id,name,hash,storage_id,expires_at) VALUES ($1,$2,$3,$4,$5)", id, strings.TrimSpace(req.Name), tokenHash(secret), storageID, expiresAt); err != nil {
 		return err
 	}
-	return respond(w, 201, map[string]string{"id": id, "token": secret})
+	return respond(w, 201, map[string]any{"id": id, "token": secret, "expires_at": expiresAt, "storage_id": storageID})
 }
 
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {

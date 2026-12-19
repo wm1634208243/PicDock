@@ -6,14 +6,14 @@
 
 ## 功能
 
-- 网页拖拽、多文件上传、图片预览、文件名搜索、存储筛选和分页。
-- 一键复制直链及 Markdown，按图片删除文件。
-- 多存储实例、默认上传存储切换、连接测试，以及上传时指定存储。
-- PicGo 本地插件，支持桌面端和 PicGo Core。
-- 管理员登录、会话 Cookie、登录后修改密码、独立的上传凭证及凭证撤销。
-- 管理界面提供五种可切换主题（杂志风、浅色产品、深色工作台、紧凑后台、照片优先），选择保存在浏览器 `localStorage` 的 `picdock-admin-theme`。
-- PostgreSQL 保存元数据，存储凭证使用 AES-256-GCM 加密，上传凭证使用 SHA-256 摘要保存。
-- Docker Compose 部署，持久化目录通过相对路径挂载。
+- **高效上传**：网页全屏拖拽、**`Ctrl+V / Cmd+V` 粘贴上传**、多文件并发上传（含实时进度条与失败重试）、可选浏览器端自动转 WebP（保留 GIF 动图）、SHA-256 秒传去重策略。
+- **图库组织与检索**：独立的**网格 / 列表双视图**、缩略图自由缩放（140–380 px）与「完整 / 裁剪」切换；支持相册、标签、Alt 文本编辑、文件名/Alt/标签搜索、格式/存储/相册筛选及排序；详情弹窗支持 `← / →` 翻页。
+- **分享与复制**：支持直链、Markdown、HTML `<img>`、BBCode 及自定义模板；上传后可选「全部自动复制 / 仅单张复制 / 关闭」，支持批量复制、批量移动相册。
+- **回收站**：删除先移入回收站（对外直链立即返回 404，后台缩略图私密缓存），可自定义自动清空周期（永不 / 1–365 天），支持恢复、批量彻底删除与清空回收站（从存储物理删除文件）。
+- **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
+- **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；附带 PicGo 桌面端与 Core 本地插件。
+- **精简主题与设置**：解耦配色主题与布局视图，提供**跟随系统 / 浅色 / 深色 / 暖纸**主题；独立「系统设置」页集中管理本机偏好、服务端防盗链 Referer 白名单、系统诊断（磁盘剩余空间、上次清理时间）及 JSON 元数据备份导出。
+- **安全与部署**：PostgreSQL 元数据、AES-256-GCM 加密存储凭证、SHA-256 摘要保存上传凭证、兼容反向代理的登录限流；Docker Compose 部署并支持可选 GHCR 预构建镜像。
 
 当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP，默认单文件上限 20 MB，可配置为 1–512 MB。上传时校验图片格式与尺寸，上限为一亿像素。
 
@@ -87,7 +87,7 @@ Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部
 
 每张图片的直链格式为 `PUBLIC_URL/i/<uuid>.<extension>`。网页和 PicGo 使用同一格式。切换默认存储后，已有图片继续从各自所属的存储读取。
 
-存储配置保存后固定。需要调整 Endpoint、凭证或路径时，创建新的存储实例并切换默认存储。旧实例保留到其图片清空后再删除。首版通过这种方式保护历史图片与存储路径的对应关系，跨存储迁移留待后续版本实现。
+已保存的存储支持在线编辑名称、公开访问域名、Endpoint、Region 和密钥（留空保留原密钥），也支持保存前测试连接。已有图片的存储会锁定 Bucket 与路径前缀以保护历史直链。需要更换存储后端时，可在存储卡片点击「迁移」将图片分批迁移至目标存储，清空后再移除旧实例。
 
 ### 使用 Compose 自带的 MinIO
 
@@ -189,22 +189,40 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/i/{file}`     | 原图直链，`{file}` 为 `<uuid>.<extension>`        |
 | `/t/{file}`     | 图库缩略图，文件名格式与原图相同                  |
 
-| 接口                    | 请求体                                       | 用途                                    |
-| ----------------------- | -------------------------------------------- | --------------------------------------- |
-| `/api/login`            | `{"username":"admin","password":"..."}`      | 登录并设置会话 Cookie                   |
-| `/api/logout`           | `{}`                                         | 注销当前会话                            |
-| `/api/session`          | `{}`                                         | 获取会话状态、站点 URL 和上传上限       |
-| `/api/password`         | `{"current_password":"...","new_password":"..."}` | 校验当前密码后更新管理员密码       |
-| `/api/images/list`      | `{"page":1,"search":"","storage_id":""}`     | 查询图片，每页 24 张                    |
-| `/api/images/delete`    | `{"id":"..."}`                               | 删除图片及存储对象，可重复调用          |
-| `/api/storages/list`    | `{}`                                         | 查询存储列表及 ID，密钥字段返回空字符串 |
-| `/api/storages/create`  | `{"name":"Blog","kind":"s3","config":{...}}` | 创建存储                                |
-| `/api/storages/default` | `{"id":"..."}`                               | 设置默认存储                            |
-| `/api/storages/test`    | `{"id":"..."}`                               | 写入、读取并删除临时测试对象            |
-| `/api/storages/delete`  | `{"id":"..."}`                               | 移除空的非默认存储                      |
-| `/api/tokens/list`      | `{}`                                         | 查询上传凭证信息                        |
-| `/api/tokens/create`    | `{"name":"MacBook PicGo"}`                   | 创建上传凭证，仅返回一次明文            |
-| `/api/tokens/revoke`    | `{"id":"..."}`                               | 撤销上传凭证                            |
+| 接口                     | 请求体                                              | 用途                                               |
+| ------------------------ | --------------------------------------------------- | -------------------------------------------------- |
+| `/api/login`             | `{"username":"admin","password":"..."}`             | 登录并设置会话 Cookie                              |
+| `/api/logout`            | `{}`                                                | 注销当前会话                                       |
+| `/api/session`           | `{}`                                                | 获取管理员用户名、站点 URL、上传上限与版本号       |
+| `/api/password`          | `{"current_password":"...","new_password":"..."}`   | 校验当前密码后更新管理员密码（12–72 字节）         |
+| `/api/images/list`       | `{"page":1,"search":"","storage_id":"","album_id":"","format":"","sort":"newest","trashed":false}` | 查询图片或回收站，每页 24 张 |
+| `/api/images/update`     | `{"id":"...","filename":"...","alt":"...","tags":[],"album_id":""}` | 更新文件名、Alt、标签或所属相册     |
+| `/api/images/delete`     | `{"id":"..."}`                                      | 将图片移入回收站（对外直链立即返回 404）           |
+| `/api/images/batch-delete` | `{"ids":["..."]}`                                 | 批量移入回收站（单次最多 100 张）                  |
+| `/api/images/batch-album` | `{"ids":["..."],"album_id":"..."}`                 | 批量移动至指定相册（留空移至未分类）               |
+| `/api/images/restore`    | `{"ids":["..."]}`                                   | 从回收站恢复图片                                   |
+| `/api/images/purge`      | `{"ids":["..."]}`                                   | 物理删除指定图片（存储文件与数据库记录同步移除）   |
+| `/api/trash/empty`       | `{}`                                                | 清空回收站并物理删除所有回收站文件                 |
+| `/api/trash/settings`    | `{"retention_days":30}`                             | 读取或更新回收站自动清空天数（0 为永不自动清空）   |
+| `/api/trash/preview/{file}` | GET                                              | 管理员鉴权的回收站缩略图预览（`?full=1` 返回原图） |
+| `/api/albums/list`       | `{}`                                                | 查询相册列表及活跃图片数量                         |
+| `/api/albums/create`     | `{"name":"Blog"}`                                   | 创建相册                                           |
+| `/api/albums/rename`     | `{"id":"...","name":"Notes"}`                       | 重命名相册                                         |
+| `/api/albums/delete`     | `{"id":"..."}`                                      | 删除相册（相册内图片变为未分类）                   |
+| `/api/storages/list`     | `{}`                                                | 查询存储列表、ID 与活跃/回收站统计及占用字节数     |
+| `/api/storages/create`   | `{"name":"Blog","kind":"s3","config":{...}}`        | 创建存储                                           |
+| `/api/storages/update`   | `{"id":"...","name":"Blog","config":{...}}`         | 编辑存储（密钥留空则保留原密钥）                   |
+| `/api/storages/default`  | `{"id":"..."}`                                      | 设置默认存储                                       |
+| `/api/storages/test`     | `{"id":"..."}`                                      | 对已保存存储执行写入、读取和删除测试               |
+| `/api/storages/test-config` | `{"kind":"s3","config":{...}}`                   | 保存前测试存储连接配置                             |
+| `/api/storages/migrate`  | `{"source_id":"...","target_id":"...","limit":20}`  | 分批将源存储的图片迁移至目标存储                   |
+| `/api/storages/delete`   | `{"id":"..."}`                                      | 移除空的非默认存储                                 |
+| `/api/tokens/list`       | `{}`                                                | 查询上传凭证、绑定存储与过期时间                   |
+| `/api/tokens/create`     | `{"name":"PicGo","storage_id":"","expires_days":0}` | 创建上传凭证（仅返回一次明文）                     |
+| `/api/tokens/revoke`     | `{"id":"..."}`                                      | 撤销上传凭证                                       |
+| `/api/settings`          | `{"trash_retention_days":30,"dedupe_mode":"off","hotlink_allowlist":"","custom_copy_template":"..."}` | 读取或更新服务端策略 |
+| `/api/system/info`       | `{}`                                                | 返回版本、空间占用、磁盘剩余及上次清理时间         |
+| `/api/system/export`     | GET                                                 | 下载 JSON 元数据备份（不含存储密钥和凭证哈希）     |
 
 存储 `config` 支持 `endpoint`、`region`、`bucket`、`access_key`、`secret_key`、`prefix`、`public_url`、`path_style`。失败响应为 `{"success":false,"error":{"code":"...","message":"..."}}`。
 

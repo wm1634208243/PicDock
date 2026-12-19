@@ -18,25 +18,42 @@ function failure(status, code, message) {
   return jsonResponse(status, { success: false, error: { code, message } });
 }
 
-const localStorage = {
+const sampleStorage = {
   id: "870dbafd-6f43-4f22-9b4d-ff4117e1f482",
   name: "Local",
   kind: "local",
   is_default: true,
   image_count: 1,
+  trash_count: 0,
+  total_bytes: 1024,
+  trash_bytes: 0,
   config: {},
+};
+
+const sampleAlbum = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "博客配图",
+  image_count: 1,
+  created_at: "2026-12-18T08:00:00Z",
 };
 
 const sampleImage = {
   id: "33992331-dc45-4b01-9c85-fb38b4bf4ef0",
   filename: "photo.png",
+  alt: "封面图",
+  tags: ["封面"],
+  album_id: sampleAlbum.id,
+  album_name: sampleAlbum.name,
   url: "http://localhost/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png",
   thumbnail_url: "/t/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png",
-  markdown: "![photo.png](http://localhost/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png)",
+  markdown: "![封面图](http://localhost/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png)",
+  html: '<img src="http://localhost/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png" alt="封面图" />',
+  bbcode: "[img]http://localhost/i/33992331-dc45-4b01-9c85-fb38b4bf4ef0.png[/img]",
   width: 800,
   height: 600,
   size: 1024,
   extension: "png",
+  sha256: "abc123",
   storage_name: "Local",
   created_at: "2026-12-18T08:00:00Z",
 };
@@ -60,10 +77,42 @@ function mockApi(handlers) {
 function signedInHandlers(overrides = {}) {
   return {
     session: () =>
-      success({ public_url: "http://localhost", max_upload_mb: 20 }),
-    "images/list": () => success({ items: [sampleImage], total: 1 }),
-    "storages/list": () => success([localStorage]),
+      success({
+        username: "boss",
+        public_url: "http://localhost",
+        max_upload_mb: 20,
+        version: "1.2.0",
+      }),
+    "images/list": (body) =>
+      body.trashed
+        ? success({ items: [], total: 0 })
+        : success({ items: [sampleImage], total: 1 }),
+    "storages/list": () => success([sampleStorage]),
+    "albums/list": () => success([sampleAlbum]),
     "tokens/list": () => success([]),
+    settings: () =>
+      success({
+        trash_retention_days: 30,
+        dedupe_mode: "off",
+        hotlink_allowlist: "",
+        custom_copy_template: "![{alt}]({url})",
+      }),
+    "system/info": () =>
+      success({
+        version: "1.2.0",
+        public_url: "http://localhost",
+        max_upload_mb: 20,
+        active_images: 1,
+        active_bytes: 1024,
+        trash_images: 0,
+        trash_bytes: 0,
+        storage_count: 1,
+        token_count: 0,
+        album_count: 1,
+        disk_total_bytes: 100000,
+        disk_free_bytes: 80000,
+        last_cleanup_at: null,
+      }),
     ...overrides,
   };
 }
@@ -74,7 +123,15 @@ async function mountApp() {
   return wrapper;
 }
 
-describe("admin UI", () => {
+function navButton(wrapper, label) {
+  const btn = wrapper
+    .findAll(".sidebar .nav-item")
+    .find((item) => item.text().includes(label));
+  if (!btn) throw new Error("nav button not found: " + label);
+  return btn;
+}
+
+describe("PicDock admin UI", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
     window.localStorage.clear();
@@ -85,232 +142,170 @@ describe("admin UI", () => {
     vi.unstubAllGlobals();
   });
 
-  test("shows the login screen when the session is missing", async () => {
+  test("shows login screen when unauthenticated and supports theme switching", async () => {
     mockApi({
-      session: () => failure(401, "unauthorized", "Please sign in"),
+      session: () => failure(401, "unauthorized", "请先登录"),
     });
     const wrapper = await mountApp();
-    expect(wrapper.text()).toContain("欢迎回到你的图坞。");
-    expect(wrapper.find("form").exists()).toBe(true);
+    expect(wrapper.text()).toContain("登录 PicDock");
+    const radios = wrapper.findAll("[aria-label='界面主题'] button[role='radio']");
+    expect(radios.map((r) => r.text())).toEqual(["跟随系统", "浅色", "深色", "暖纸"]);
+    await radios[2].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("picdock-theme")).toBe("dark");
+    await radios[3].trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("warm");
     wrapper.unmount();
   });
 
-  test("signs in and renders the gallery with thumbnail URLs", async () => {
+  test("signs in, shows real username, and toggles grid/table views", async () => {
     let authenticated = false;
-    mockApi({
-      session: () =>
-        authenticated
-          ? success({ public_url: "http://localhost", max_upload_mb: 20 })
-          : failure(401, "unauthorized", "Please sign in"),
-      login: (body) => {
-        expect(body).toEqual({ username: "admin", password: "gallery-password" });
-        authenticated = true;
-        return success({ username: "admin" });
-      },
-      "images/list": () => success({ items: [sampleImage], total: 1 }),
-      "storages/list": () => success([localStorage]),
-      "tokens/list": () => success([]),
-    });
+    mockApi(
+      signedInHandlers({
+        session: () =>
+          authenticated
+            ? success({
+                username: "boss",
+                public_url: "http://localhost",
+                max_upload_mb: 20,
+                version: "1.2.0",
+              })
+            : failure(401, "unauthorized", "请先登录"),
+        login: (body) => {
+          expect(body).toEqual({ username: "boss", password: "secret-password" });
+          authenticated = true;
+          return success({ username: "boss" });
+        },
+      }),
+    );
     const wrapper = await mountApp();
-    await wrapper.get("input[autocomplete='username']").setValue("admin");
-    await wrapper.get("input[autocomplete='current-password']").setValue("gallery-password");
+    await wrapper.get("input[autocomplete='username']").setValue("boss");
+    await wrapper.get("input[autocomplete='current-password']").setValue("secret-password");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(wrapper.text()).toContain("每一张图片，都有归处");
+
+    expect(wrapper.text()).toContain("boss");
     expect(wrapper.text()).toContain("photo.png");
-    expect(wrapper.get("img").attributes("src")).toBe(sampleImage.thumbnail_url);
+    expect(wrapper.find(".image-grid").exists()).toBe(true);
+
+    await wrapper.get("button[aria-label='列表视图']").trigger("click");
+    expect(wrapper.find("table.data-table").exists()).toBe(true);
+    expect(window.localStorage.getItem("picdock-view-mode")).toBe("table");
+
+    await wrapper.get("button[aria-label='网格视图']").trigger("click");
+    expect(wrapper.find(".image-grid").exists()).toBe(true);
     wrapper.unmount();
   });
 
-  test("navigates storage, token, and guide screens", async () => {
+  test("opens image detail modal with copy formats and labeled delete action", async () => {
     mockApi(signedInHandlers());
     const wrapper = await mountApp();
-    expect(wrapper.text()).toContain("photo.png");
     await wrapper.get("button[aria-label='查看 photo.png']").trigger("click");
-    expect(wrapper.get("[aria-label='图片详情']").text()).toContain("photo.png");
+    const modal = wrapper.get("[aria-label='图片详情']");
+    expect(modal.text()).toContain("Markdown");
+    expect(modal.text()).toContain("HTML");
+    expect(modal.text()).toContain("BBCode");
+    expect(modal.text()).toContain("移入回收站");
     await wrapper.get("button[aria-label='关闭图片详情']").trigger("click");
-    const navButtons = wrapper.findAll("nav button");
-    await navButtons[1].trigger("click");
-    expect(wrapper.text()).toContain("图片的存储，由你决定。");
-    expect(wrapper.text()).toContain("Local");
-    await navButtons[2].trigger("click");
-    expect(wrapper.text()).toContain("连接你的上传工具。");
-    expect(wrapper.text()).toContain("创建第一个上传凭证");
-    await navButtons[3].trigger("click");
-    expect(wrapper.text()).toContain("从你习惯的地方上传。");
-    expect(wrapper.text()).toContain("http://localhost/api/upload");
+    expect(wrapper.find("[aria-label='图片详情']").exists()).toBe(false);
     wrapper.unmount();
   });
 
-  test("changes the admin password from the sidebar form", async () => {
-    const passwordCalls = [];
+  test("navigates all views cleanly using semantic navigation labels", async () => {
+    mockApi(signedInHandlers());
+    const wrapper = await mountApp();
+
+    await navButton(wrapper, "相册管理").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("博客配图");
+
+    await navButton(wrapper, "回收站").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("回收站是空的");
+
+    await navButton(wrapper, "存储空间").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain(sampleStorage.id);
+
+    await navButton(wrapper, "上传凭证").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("创建第一个凭证");
+
+    await navButton(wrapper, "接入指南").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("http://localhost/api/upload");
+
+    await navButton(wrapper, "系统设置").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("服务端策略");
+    expect(wrapper.text()).toContain("boss");
+    wrapper.unmount();
+  });
+
+  test("changes password from Settings and validates byte length", async () => {
+    const calls = [];
     mockApi(
       signedInHandlers({
         password: (body) => {
-          passwordCalls.push(body);
+          calls.push(body);
           return success({ changed: true });
         },
       }),
     );
     const wrapper = await mountApp();
-    await wrapper.get(".password-link").trigger("click");
-    expect(wrapper.get("[aria-label='修改密码']").exists()).toBe(true);
+    await navButton(wrapper, "系统设置").trigger("click");
+    await flushPromises();
+    const pwdBtn = wrapper.findAll("button").find((b) => b.text().includes("修改密码"));
+    await pwdBtn.trigger("click");
     const inputs = wrapper.findAll("[aria-label='修改密码'] input");
-    await inputs[0].setValue("test-admin-password");
-    await inputs[1].setValue("replacement-password");
-    await inputs[2].setValue("replacement-password");
+    await inputs[0].setValue("old-password-123");
+    await inputs[1].setValue("new-password-456");
+    await inputs[2].setValue("new-password-456");
     await wrapper.get("[aria-label='修改密码'] form").trigger("submit");
     await flushPromises();
-    expect(passwordCalls).toEqual([
+    expect(calls).toEqual([
       {
-        current_password: "test-admin-password",
-        new_password: "replacement-password",
+        current_password: "old-password-123",
+        new_password: "new-password-456",
       },
     ]);
-    expect(wrapper.find("[aria-label='修改密码']").exists()).toBe(false);
     expect(wrapper.text()).toContain("密码已更新");
     wrapper.unmount();
   });
 
-  test("keeps the session when the current password is wrong", async () => {
+  test("keeps session on wrong current password", async () => {
     mockApi(
       signedInHandlers({
-        password: () =>
-          failure(401, "invalid_credentials", "Invalid username or password"),
+        password: () => failure(401, "invalid_credentials", "当前密码错误"),
       }),
     );
     const wrapper = await mountApp();
-    await wrapper.get(".password-link").trigger("click");
+    await navButton(wrapper, "系统设置").trigger("click");
+    await flushPromises();
+    const pwdBtn = wrapper.findAll("button").find((b) => b.text().includes("修改密码"));
+    await pwdBtn.trigger("click");
     const inputs = wrapper.findAll("[aria-label='修改密码'] input");
-    await inputs[0].setValue("wrong-password");
-    await inputs[1].setValue("replacement-password");
-    await inputs[2].setValue("replacement-password");
+    await inputs[0].setValue("wrong-pass");
+    await inputs[1].setValue("new-password-456");
+    await inputs[2].setValue("new-password-456");
     await wrapper.get("[aria-label='修改密码'] form").trigger("submit");
     await flushPromises();
-    expect(wrapper.text()).toContain("Invalid username or password");
-    expect(wrapper.text()).toContain("每一张图片，都有归处");
-    expect(wrapper.text()).not.toContain("欢迎回到你的图坞。");
+    expect(wrapper.text()).toContain("当前密码错误");
+    expect(wrapper.text()).toContain("系统设置");
     wrapper.unmount();
   });
 
-  test("defaults to the magazine theme and persists a style switch", async () => {
-    mockApi({
-      session: () => failure(401, "unauthorized", "Please sign in"),
-    });
-    const wrapper = await mountApp();
-    expect(document.documentElement.dataset.theme).toBe("magazine");
-    const labels = wrapper.get("[aria-label='界面风格']").text();
-    expect(labels).toContain("杂志风");
-    expect(labels).toContain("浅色产品");
-    expect(labels).toContain("深色工作台");
-    expect(labels).toContain("紧凑后台");
-    expect(labels).toContain("照片优先");
-    await wrapper
-      .get("button[role='radio'][aria-checked='false']")
-      .trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("soft");
-    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("soft");
-    wrapper.unmount();
-
-    const restored = await mountApp();
-    expect(document.documentElement.dataset.theme).toBe("soft");
-    expect(restored.get("button[role='radio'][aria-checked='true']").text()).toBe(
-      "浅色产品",
-    );
-    restored.unmount();
-  });
-
-  test("switches among all five admin themes", async () => {
-    mockApi({
-      session: () => failure(401, "unauthorized", "Please sign in"),
-    });
-    const wrapper = await mountApp();
-    const radios = wrapper.findAll("[aria-label='界面风格'] button[role='radio']");
-    expect(radios.map((radio) => radio.text())).toEqual([
-      "杂志风",
-      "浅色产品",
-      "深色工作台",
-      "紧凑后台",
-      "照片优先",
-    ]);
-    await radios[2].trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    await radios[3].trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("dense");
-    await radios[4].trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("photo");
-    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("photo");
-    wrapper.unmount();
-  });
-
-  test("keeps the chosen theme after sign-in", async () => {
-    window.localStorage.setItem("picdock-admin-theme", "soft");
+  test("adjusts grid size and fit mode in localStorage", async () => {
     mockApi(signedInHandlers());
     const wrapper = await mountApp();
-    expect(document.documentElement.dataset.theme).toBe("soft");
-    const switches = wrapper.findAll("[aria-label='界面风格']");
-    expect(switches.length).toBeGreaterThan(0);
-    const magazine = wrapper
-      .findAll(".topbar-theme-switch button")
-      .find((button) => button.text() === "杂志风");
-    await magazine.trigger("click");
-    expect(document.documentElement.dataset.theme).toBe("magazine");
-    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("magazine");
+    const slider = wrapper.get("input[aria-label='缩略图大小']");
+    await slider.setValue("160");
+    expect(window.localStorage.getItem("picdock-grid-size")).toBe("160");
+    expect(wrapper.get(".image-grid").attributes("data-compact")).toBe("true");
+    const fitBtn = wrapper.findAll("button").find((b) => b.text() === "裁剪");
+    await fitBtn.trigger("click");
+    expect(window.localStorage.getItem("picdock-grid-fit")).toBe("contain");
+    expect(wrapper.get(".image-grid").attributes("data-fit")).toBe("contain");
     wrapper.unmount();
-  });
-
-  test("uses stacked photo icons for each admin theme", async () => {
-    mockApi(signedInHandlers());
-    for (const theme of ["magazine", "soft", "dark", "dense", "photo"]) {
-      window.localStorage.setItem("picdock-admin-theme", theme);
-      const wrapper = await mountApp();
-      expect(document.documentElement.dataset.theme).toBe(theme);
-      const icons = wrapper.findAll("[data-icon-set]");
-      expect(icons.length).toBeGreaterThan(8);
-      expect(icons.every((icon) => icon.attributes("data-icon-set") === "stack")).toBe(
-        true,
-      );
-      for (const name of [
-        "logo",
-        "gallery",
-        "storage",
-        "token",
-        "guide",
-        "password",
-        "upload",
-        "search",
-        "style",
-      ]) {
-        const icon = wrapper.get(`[data-icon="${name}"]`);
-        expect(icon.findAll(".stack-back").length).toBe(1);
-        expect(icon.findAll(".stack-front").length).toBe(1);
-        expect(icon.find(".stack-mark").exists()).toBe(true);
-      }
-      const logo = wrapper.get('[data-icon="logo"]');
-      expect(logo.html()).not.toContain("M12 5.6v14.2");
-      expect(logo.find("circle").exists()).toBe(true);
-      wrapper.unmount();
-    }
-  });
-
-  test("renders gallery, storage, tokens, and guide in the new themes", async () => {
-    mockApi(signedInHandlers());
-    for (const theme of ["dark", "dense", "photo"]) {
-      window.localStorage.setItem("picdock-admin-theme", theme);
-      const wrapper = await mountApp();
-      expect(document.documentElement.dataset.theme).toBe(theme);
-      expect(wrapper.text()).toContain("PicDock");
-      expect(wrapper.text()).toContain("photo.png");
-      const navButtons = wrapper.findAll("nav button");
-      await navButtons[1].trigger("click");
-      expect(wrapper.text()).toContain("图片的存储，由你决定。");
-      await navButtons[2].trigger("click");
-      expect(wrapper.text()).toContain("连接你的上传工具。");
-      await navButtons[3].trigger("click");
-      expect(wrapper.text()).toContain("从你习惯的地方上传。");
-      await wrapper.get(".password-link").trigger("click");
-      expect(wrapper.get("[aria-label='修改密码']").exists()).toBe(true);
-      wrapper.unmount();
-    }
   });
 });

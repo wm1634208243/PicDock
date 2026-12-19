@@ -1,0 +1,242 @@
+<script setup>
+import { computed, reactive, ref, watch } from "vue";
+import { Download, KeyRound, LoaderCircle, Save } from "@lucide/vue";
+import { api, formatBytes, formatDate } from "../lib/api.js";
+import { prefs, setPref, THEME_OPTIONS } from "../lib/prefs.js";
+
+const props = defineProps({
+  username: { type: String, default: "admin" },
+  serverSettings: { type: Object, required: true },
+});
+const emit = defineEmits(["settings-updated", "open-password", "notify"]);
+
+const sysInfo = ref(null);
+const saving = ref(false);
+const form = reactive({
+  trash_retention_days: 30,
+  dedupe_mode: "off",
+  hotlink_allowlist: "",
+  custom_copy_template: "![{alt}]({url})",
+});
+
+watch(
+  () => props.serverSettings,
+  (val) => {
+    if (!val) return;
+    form.trash_retention_days = val.trash_retention_days ?? 30;
+    form.dedupe_mode = val.dedupe_mode || "off";
+    form.hotlink_allowlist = val.hotlink_allowlist || "";
+    form.custom_copy_template = val.custom_copy_template || "![{alt}]({url})";
+  },
+  { immediate: true, deep: true },
+);
+
+async function loadInfo() {
+  try {
+    sysInfo.value = await api("system/info");
+  } catch {
+    /* ignore */
+  }
+}
+
+loadInfo();
+
+const diskPercent = computed(() => {
+  if (!sysInfo.value?.disk_total_bytes) return 0;
+  const used = sysInfo.value.disk_total_bytes - sysInfo.value.disk_free_bytes;
+  return Math.min(100, Math.round((used / sysInfo.value.disk_total_bytes) * 100));
+});
+
+async function saveServerSettings() {
+  saving.value = true;
+  try {
+    const data = await api("settings", {
+      trash_retention_days: Number(form.trash_retention_days),
+      dedupe_mode: form.dedupe_mode,
+      hotlink_allowlist: form.hotlink_allowlist,
+      custom_copy_template: form.custom_copy_template,
+    });
+    emit("settings-updated", data);
+    emit("notify", "服务端设置已保存");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="page-header">
+    <div>
+      <h1>系统设置</h1>
+      <p>集中管理本机界面偏好、服务端策略、空间诊断与账号安全。</p>
+    </div>
+  </div>
+
+  <div class="settings-grid">
+    <section class="card settings-card">
+      <h2>界面与上传偏好（保存在当前浏览器）</h2>
+      <div class="setting-row">
+        <div class="setting-info">
+          <strong>界面主题</strong>
+          <span>仅调整配色与质感，不会改变页面布局。</span>
+        </div>
+        <div class="segmented" role="radiogroup" aria-label="界面主题">
+          <button
+            v-for="opt in THEME_OPTIONS"
+            :key="opt.id"
+            type="button"
+            role="radio"
+            :aria-checked="prefs.theme === opt.id"
+            :class="{ active: prefs.theme === opt.id }"
+            @click="setPref('theme', opt.id)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <strong>默认图库视图</strong>
+          <span>与主题独立，随时可在图片库工具栏切换。</span>
+        </div>
+        <div class="segmented">
+          <button type="button" :class="{ active: prefs.viewMode === 'grid' }" @click="setPref('viewMode', 'grid')">网格</button>
+          <button type="button" :class="{ active: prefs.viewMode === 'table' }" @click="setPref('viewMode', 'table')">列表</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <strong>上传后自动复制</strong>
+          <span>控制上传完成后的剪贴板行为及默认格式。</span>
+        </div>
+        <div class="toolbar-group">
+          <select class="select" :value="prefs.autoCopyMode" @change="setPref('autoCopyMode', $event.target.value)">
+            <option value="all">上传后自动复制</option>
+            <option value="single">仅单张时复制</option>
+            <option value="off">关闭自动复制</option>
+          </select>
+          <select class="select" :value="prefs.autoCopyFormat" @change="setPref('autoCopyFormat', $event.target.value)">
+            <option value="url">直链 URL</option>
+            <option value="markdown">Markdown</option>
+            <option value="html">HTML &lt;img&gt;</option>
+            <option value="bbcode">BBCode</option>
+            <option value="custom">自定义模板</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <strong>浏览器端自动转为 WebP</strong>
+          <span>上传 JPEG/PNG 前在本地转换（GIF 动图不受影响；若转换后变大则保留原图）。</span>
+        </div>
+        <div class="toolbar-group">
+          <label class="inline-check">
+            <input type="checkbox" :checked="prefs.autoWebP" @change="setPref('autoWebP', $event.target.checked)" />
+            <span>启用</span>
+          </label>
+          <span class="muted" style="font-size: 12px">质量 {{ prefs.webpQuality }}%</span>
+          <input
+            type="range"
+            min="50"
+            max="95"
+            step="1"
+            :value="prefs.webpQuality"
+            @input="setPref('webpQuality', Number($event.target.value))"
+          />
+        </div>
+      </div>
+    </section>
+
+    <form class="card settings-card" @submit.prevent="saveServerSettings">
+      <h2>服务端策略（保存在 PostgreSQL）</h2>
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">回收站自动清空周期</span>
+          <select v-model.number="form.trash_retention_days" class="input">
+            <option :value="0">永不自动清空</option>
+            <option :value="1">1 天后物理删除</option>
+            <option :value="7">7 天后物理删除</option>
+            <option :value="30">30 天后物理删除</option>
+            <option :value="90">90 天后物理删除</option>
+            <option :value="180">180 天后物理删除</option>
+            <option :value="365">365 天后物理删除</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">SHA-256 重复图片策略</span>
+          <select v-model="form.dedupe_mode" class="input">
+            <option value="off">允许重复保存</option>
+            <option value="reuse">自动复用已有图片（秒传）</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">自定义复制模板</span>
+        <input v-model="form.custom_copy_template" class="input mono" placeholder="![{alt}]({url})" maxlength="500" />
+        <span class="field-help">支持变量：<code>{url}</code>、<code>{name}</code>、<code>{alt}</code>。</span>
+      </label>
+      <label class="field">
+        <span class="field-label">防盗链 Referer 白名单（可选）</span>
+        <textarea
+          v-model="form.hotlink_allowlist"
+          class="textarea"
+          placeholder="留空表示允许所有来源。多个域名用逗号或换行分隔，支持通配符，例如：&#10;example.com&#10;*.blog.com"
+        ></textarea>
+        <span class="field-help">空 Referer（如浏览器直接打开直链）默认放行；本站点 <code>PUBLIC_URL</code> 域名始终放行。</span>
+      </label>
+      <div>
+        <button type="submit" class="btn btn-primary" :disabled="saving">
+          <LoaderCircle v-if="saving" :size="15" class="spin" />
+          <Save v-else :size="15" />
+          保存服务端策略
+        </button>
+      </div>
+    </form>
+
+    <section class="card settings-card">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+        <h2>系统状态与诊断</h2>
+        <a class="btn btn-secondary btn-sm" href="/api/system/export" download="picdock-metadata-backup.json">
+          <Download :size="14" />导出元数据备份（JSON）
+        </a>
+      </div>
+      <div v-if="sysInfo" class="stats-grid">
+        <div class="card stat-card"><span>活跃图片</span><strong>{{ sysInfo.active_images }}</strong></div>
+        <div class="card stat-card"><span>图库占用</span><strong>{{ formatBytes(sysInfo.active_bytes) }}</strong></div>
+        <div class="card stat-card"><span>回收站</span><strong>{{ sysInfo.trash_images }}（{{ formatBytes(sysInfo.trash_bytes) }}）</strong></div>
+        <div class="card stat-card"><span>相册 / 存储 / 凭证</span><strong>{{ sysInfo.album_count }} / {{ sysInfo.storage_count }} / {{ sysInfo.token_count }}</strong></div>
+      </div>
+      <dl v-if="sysInfo" class="kv-list">
+        <div><dt>版本</dt><dd>v{{ sysInfo.version }}</dd></div>
+        <div><dt>对外地址（PUBLIC_URL）</dt><dd class="mono">{{ sysInfo.public_url }}</dd></div>
+        <div><dt>单文件上传上限</dt><dd>{{ sysInfo.max_upload_mb }} MB</dd></div>
+        <div><dt>上次后台清理时间</dt><dd>{{ formatDate(sysInfo.last_cleanup_at, "尚未执行") }}</dd></div>
+        <div v-if="sysInfo.disk_total_bytes">
+          <dt>本地挂载盘剩余空间</dt>
+          <dd>{{ formatBytes(sysInfo.disk_free_bytes) }} / {{ formatBytes(sysInfo.disk_total_bytes) }}（已用 {{ diskPercent }}%）</dd>
+        </div>
+      </dl>
+      <div v-if="sysInfo?.disk_total_bytes" class="progress-bar wide">
+        <div :style="{ width: diskPercent + '%' }"></div>
+      </div>
+    </section>
+
+    <section class="card settings-card">
+      <h2>账号安全</h2>
+      <div class="setting-row">
+        <div class="setting-info">
+          <strong>当前管理员：{{ username }}</strong>
+          <span>修改密码后，其他设备上的登录会话将立即失效。</span>
+        </div>
+        <button type="button" class="btn btn-secondary" @click="$emit('open-password')">
+          <KeyRound :size="15" />修改密码
+        </button>
+      </div>
+    </section>
+  </div>
+</template>

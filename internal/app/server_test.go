@@ -351,3 +351,118 @@ func TestCSRFAndValidation(t *testing.T) {
 	requestJSON(t, server.Client(), server.URL, "images/list", map[string]any{"page": 99999999}, cookie, 400)
 	requestJSON(t, server.Client(), server.URL, "storages/create", map[string]any{"name": "bad", "kind": "local", "config": map[string]string{"prefix": "../escape"}}, cookie, 400)
 }
+
+func TestClientIPAndTags(t *testing.T) {
+	req := httptest.NewRequest("POST", "/api/login", nil)
+	req.RemoteAddr = "127.0.0.1:4321"
+	req.Header.Set("X-Forwarded-For", "203.0.113.10, 10.0.0.1")
+	if got := clientIP(req); got != "203.0.113.10" {
+		t.Fatalf("expected proxied IP 203.0.113.10, got %s", got)
+	}
+	req2 := httptest.NewRequest("POST", "/api/login", nil)
+	req2.RemoteAddr = "198.51.100.5:5555"
+	req2.Header.Set("X-Forwarded-For", "203.0.113.99")
+	if got := clientIP(req2); got != "198.51.100.5" {
+		t.Fatalf("untrusted remote should ignore XFF, got %s", got)
+	}
+	tags := normalizeTags([]string{"壁纸, 封面，壁纸", "blog;cover"})
+	if len(tags) != 4 || tags[0] != "壁纸" || tags[1] != "封面" || tags[2] != "blog" || tags[3] != "cover" {
+		t.Fatalf("unexpected normalized tags: %#v", tags)
+	}
+}
+
+func TestHotlinkAllowlist(t *testing.T) {
+	s := &Server{
+		cfg:              Config{PublicURL: "https://img.example.com"},
+		settingsLoaded:   true,
+		settingsExpires:  time.Now().Add(time.Minute),
+		hotlinkAllowlist: []string{"allowed.test", "*.blog.test"},
+	}
+	direct := httptest.NewRequest("GET", "/i/test.png", nil)
+	if err := s.checkHotlink(direct); err != nil {
+		t.Fatalf("empty referer should pass: %v", err)
+	}
+	sameSite := httptest.NewRequest("GET", "/i/test.png", nil)
+	sameSite.Header.Set("Referer", "https://img.example.com/")
+	if err := s.checkHotlink(sameSite); err != nil {
+		t.Fatalf("same host referer should pass: %v", err)
+	}
+	allowed := httptest.NewRequest("GET", "/i/test.png", nil)
+	allowed.Header.Set("Referer", "https://posts.blog.test/article")
+	if err := s.checkHotlink(allowed); err != nil {
+		t.Fatalf("wildcard referer should pass: %v", err)
+	}
+	blocked := httptest.NewRequest("GET", "/i/test.png", nil)
+	blocked.Header.Set("Referer", "https://evil.test/steal")
+	if err := s.checkHotlink(blocked); err == nil {
+		t.Fatal("disallowed referer should be rejected")
+	}
+}
+
+func TestRecycleBinAndAlbums(t *testing.T) {
+	s, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+	album := requestJSON(t, client, server.URL, "albums/create", map[string]string{"name": "Wallpapers"}, cookie, 201)["data"].(map[string]any)
+	uploaded := uploadTest(t, server, cookie, "", "", pngBytes(t), 201)["data"].(map[string]any)
+	id := uploaded["id"].(string)
+
+	requestJSON(t, client, server.URL, "images/update", map[string]any{
+		"id": id, "alt": "hero", "tags": []string{"night", "4k"}, "album_id": album["id"],
+	}, cookie, 200)
+	filtered := requestJSON(t, client, server.URL, "images/list", map[string]any{"album_id": album["id"], "search": "hero"}, cookie, 200)["data"].(map[string]any)
+	if filtered["total"].(float64) != 1 {
+		t.Fatalf("expected 1 image in album, got %v", filtered)
+	}
+
+	// Soft-delete -> restore -> soft-delete -> auto-purge.
+	requestJSON(t, client, server.URL, "images/batch-delete", map[string]any{"ids": []string{id}}, cookie, 200)
+	trashed := requestJSON(t, client, server.URL, "images/list", map[string]any{"trashed": true}, cookie, 200)["data"].(map[string]any)
+	if trashed["total"].(float64) != 1 {
+		t.Fatalf("expected 1 trashed image, got %v", trashed)
+	}
+	requestJSON(t, client, server.URL, "images/restore", map[string]any{"ids": []string{id}}, cookie, 200)
+	resp, err := client.Get(uploaded["url"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("restored image status=%d", resp.StatusCode)
+	}
+	requestJSON(t, client, server.URL, "settings", map[string]any{"trash_retention_days": 1, "dedupe_mode": "reuse"}, cookie, 200)
+	// Verify SHA-256 reuse mode returns duplicate=true.
+	reused := uploadTest(t, server, cookie, "", "", pngBytes(t), 200)["data"].(map[string]any)
+	if reused["duplicate"] != true || reused["id"] != id {
+		t.Fatalf("expected dedupe reuse, got %v", reused)
+	}
+	requestJSON(t, client, server.URL, "images/delete", map[string]any{"id": id}, cookie, 200)
+	if _, err := s.db.Exec(context.Background(), "UPDATE images SET deleted_at=$1 WHERE id=$2", time.Now().Add(-48*time.Hour), id); err != nil {
+		t.Fatal(err)
+	}
+	s.cleanup(context.Background())
+	var count int
+	if err := s.db.QueryRow(context.Background(), "SELECT COUNT(*) FROM images WHERE id=$1", id).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expired trashed image was not physically purged: count=%d err=%v", count, err)
+	}
+}
+
+func TestStorageUpdateMigrateAndTokenBinding(t *testing.T) {
+	_, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+	second := requestJSON(t, client, server.URL, "storages/create", map[string]any{"name": "Second", "kind": "local", "config": map[string]any{}}, cookie, 201)["data"].(map[string]any)
+	requestJSON(t, client, server.URL, "storages/update", map[string]any{"id": second["id"], "name": "Backup", "config": map[string]any{}}, cookie, 200)
+	tokenRes := requestJSON(t, client, server.URL, "tokens/create", map[string]any{"name": "Bound", "storage_id": second["id"], "expires_days": 7}, cookie, 201)["data"].(map[string]any)
+	uploaded := uploadTest(t, server, nil, tokenRes["token"].(string), "", pngBytes(t), 201)["data"].(map[string]any)
+	if uploaded["storage_id"] != second["id"] {
+		t.Fatalf("token binding ignored: got %v want %v", uploaded["storage_id"], second["id"])
+	}
+	storages := requestJSON(t, client, server.URL, "storages/list", map[string]any{}, cookie, 200)["data"].([]any)
+	defaultID := storages[0].(map[string]any)["id"].(string)
+	migrated := requestJSON(t, client, server.URL, "storages/migrate", map[string]any{"source_id": second["id"], "target_id": defaultID, "limit": 20}, cookie, 200)["data"].(map[string]any)
+	if migrated["migrated"].(float64) != 1 || migrated["remaining"].(float64) != 0 {
+		t.Fatalf("unexpected migration result: %v", migrated)
+	}
+	requestJSON(t, client, server.URL, "storages/delete", map[string]any{"id": second["id"]}, cookie, 200)
+}

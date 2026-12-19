@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -17,13 +19,18 @@ import (
 )
 
 type storageRecord struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	Kind       string         `json:"kind"`
-	Config     storage.Config `json:"config"`
-	Default    bool           `json:"is_default"`
-	CreatedAt  time.Time      `json:"created_at"`
-	ImageCount int64          `json:"image_count"`
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Kind         string         `json:"kind"`
+	Config       storage.Config `json:"config"`
+	Default      bool           `json:"is_default"`
+	CreatedAt    time.Time      `json:"created_at"`
+	ImageCount   int64          `json:"image_count"`
+	TrashCount   int64          `json:"trash_count"`
+	PendingCount int64          `json:"pending_count"`
+	TotalBytes   int64          `json:"total_bytes"`
+	TrashBytes   int64          `json:"trash_bytes"`
+	HasSecret    bool           `json:"has_secret"`
 }
 
 func (s *Server) storage(ctx context.Context, id string) (storageRecord, error) {
@@ -31,7 +38,7 @@ func (s *Server) storage(ctx context.Context, id string) (storageRecord, error) 
 	var data []byte
 	err := s.db.QueryRow(ctx, "SELECT id,name,kind,config,is_default,created_at FROM storages WHERE id=$1", id).Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Default, &v.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return v, problem(404, "storage_not_found", "Storage not found")
+		return v, problem(404, "storage_not_found", "存储空间不存在")
 	}
 	if err == nil {
 		v.Config, err = s.decrypt(data)
@@ -44,7 +51,17 @@ func (s *Server) backend(v storageRecord) (*storage.Backend, error) {
 }
 
 func (s *Server) listStorages(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.db.Query(r.Context(), `SELECT s.id,s.name,s.kind,s.config,s.is_default,s.created_at,(SELECT COUNT(*) FROM images i WHERE i.storage_id=s.id) FROM storages s ORDER BY s.created_at`)
+	rows, err := s.db.Query(r.Context(), `
+SELECT s.id, s.name, s.kind, s.config, s.is_default, s.created_at,
+       COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL),
+       COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NOT NULL),
+       COUNT(i.id) FILTER (WHERE i.state IN ('pending','deleting')),
+       COALESCE(SUM(i.size) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL), 0),
+       COALESCE(SUM(i.size) FILTER (WHERE i.state='ready' AND i.deleted_at IS NOT NULL), 0)
+FROM storages s
+LEFT JOIN images i ON i.storage_id = s.id
+GROUP BY s.id
+ORDER BY s.created_at`)
 	if err != nil {
 		return err
 	}
@@ -53,12 +70,13 @@ func (s *Server) listStorages(w http.ResponseWriter, r *http.Request) error {
 	for rows.Next() {
 		var v storageRecord
 		var data []byte
-		if err := rows.Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Default, &v.CreatedAt, &v.ImageCount); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Default, &v.CreatedAt, &v.ImageCount, &v.TrashCount, &v.PendingCount, &v.TotalBytes, &v.TrashBytes); err != nil {
 			return err
 		}
 		if v.Config, err = s.decrypt(data); err != nil {
 			return err
 		}
+		v.HasSecret = v.Config.SecretKey != "" || v.Config.AccessKey != ""
 		v.Config.AccessKey = ""
 		v.Config.SecretKey = ""
 		list = append(list, v)
@@ -79,12 +97,12 @@ func (s *Server) createStorage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !validName(req.Name) {
-		return problem(400, "invalid_name", "Storage name must contain 1–120 bytes")
+		return problem(400, "invalid_name", "存储名称长度需为 1–120 字节")
 	}
 	req.Config.Prefix = strings.Trim(req.Config.Prefix, "/")
 	req.Config.PublicURL = strings.TrimRight(req.Config.PublicURL, "/")
 	if err := storage.Validate(req.Kind, req.Config); err != nil {
-		return problem(400, "invalid_storage", err.Error())
+		return problem(400, "invalid_storage", translateStorageError(err))
 	}
 	data, err := s.encrypt(req.Config)
 	if err != nil {
@@ -94,12 +112,71 @@ func (s *Server) createStorage(w http.ResponseWriter, r *http.Request) error {
 	_, err = s.db.Exec(r.Context(), "INSERT INTO storages(id,name,kind,config) VALUES ($1,$2,$3,$4)", id, strings.TrimSpace(req.Name), req.Kind, data)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return problem(409, "duplicate_storage", "A storage with this name already exists")
+		return problem(409, "duplicate_storage", "已存在同名存储空间")
 	}
 	if err != nil {
 		return err
 	}
 	return respond(w, 201, map[string]string{"id": id})
+}
+
+func (s *Server) updateStorage(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		ID     string         `json:"id"`
+		Name   string         `json:"name"`
+		Config storage.Config `json:"config"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := parseID(req.ID); err != nil {
+		return err
+	}
+	if !validName(req.Name) {
+		return problem(400, "invalid_name", "存储名称长度需为 1–120 字节")
+	}
+	existing, err := s.storage(r.Context(), req.ID)
+	if err != nil {
+		return err
+	}
+	merged := req.Config
+	merged.Prefix = strings.Trim(merged.Prefix, "/")
+	merged.PublicURL = strings.TrimRight(merged.PublicURL, "/")
+	if existing.Kind != "local" {
+		// Preserve existing credentials when the edit form leaves secret inputs blank.
+		if merged.AccessKey == "" {
+			merged.AccessKey = existing.Config.AccessKey
+		}
+		if merged.SecretKey == "" {
+			merged.SecretKey = existing.Config.SecretKey
+		}
+		if merged.Bucket != existing.Config.Bucket || merged.Prefix != existing.Config.Prefix {
+			var total int64
+			if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images WHERE storage_id=$1", req.ID).Scan(&total); err != nil {
+				return err
+			}
+			if total > 0 {
+				return problem(409, "storage_has_images", "该存储下已有图片记录，不能修改 Bucket 或路径前缀，请先迁移或清空图片。")
+			}
+		}
+	}
+	if err := storage.Validate(existing.Kind, merged); err != nil {
+		return problem(400, "invalid_storage", translateStorageError(err))
+	}
+	data, err := s.encrypt(merged)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(r.Context(), "UPDATE storages SET name=$1, config=$2 WHERE id=$3", strings.TrimSpace(req.Name), data, req.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return problem(409, "duplicate_storage", "已存在同名存储空间")
+	}
+	if err != nil {
+		return err
+	}
+	s.forgetStorage(req.ID)
+	return respond(w, 200, map[string]bool{"updated": true})
 }
 
 func (s *Server) defaultStorage(w http.ResponseWriter, r *http.Request) error {
@@ -128,7 +205,7 @@ func (s *Server) defaultStorage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return problem(404, "storage_not_found", "Storage not found")
+		return problem(404, "storage_not_found", "存储空间不存在")
 	}
 	if err = tx.Commit(r.Context()); err != nil {
 		return err
@@ -146,19 +223,70 @@ func (s *Server) deleteStorage(w http.ResponseWriter, r *http.Request) error {
 	if err := parseID(req.ID); err != nil {
 		return err
 	}
-	tag, err := s.db.Exec(r.Context(), "DELETE FROM storages WHERE id=$1 AND NOT is_default", req.ID)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-		return problem(409, "storage_in_use", "Delete this storage's images before removing it")
+	var isDefault bool
+	err := s.db.QueryRow(r.Context(), "SELECT is_default FROM storages WHERE id=$1", req.ID).Scan(&isDefault)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return problem(404, "storage_not_found", "存储空间不存在")
 	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return problem(409, "default_storage", "Select another default storage before removing this one")
+	if isDefault {
+		return problem(409, "default_storage", "请先将其他存储设为默认，再移除此存储。")
+	}
+	var active, trashed, pending int64
+	if err := s.db.QueryRow(r.Context(), `
+SELECT COUNT(*) FILTER (WHERE state='ready' AND deleted_at IS NULL),
+       COUNT(*) FILTER (WHERE state='ready' AND deleted_at IS NOT NULL),
+       COUNT(*) FILTER (WHERE state IN ('pending','deleting'))
+FROM images WHERE storage_id=$1`, req.ID).Scan(&active, &trashed, &pending); err != nil {
+		return err
+	}
+	if active+trashed+pending > 0 {
+		parts := []string{}
+		if active > 0 {
+			parts = append(parts, fmt.Sprintf("图库 %d 张", active))
+		}
+		if trashed > 0 {
+			parts = append(parts, fmt.Sprintf("回收站 %d 张", trashed))
+		}
+		if pending > 0 {
+			parts = append(parts, fmt.Sprintf("处理中 %d 张", pending))
+		}
+		return problem(409, "storage_in_use", "该存储仍有图片记录（"+strings.Join(parts, "、")+"），请先迁移或彻底删除后再移除。")
+	}
+	if _, err = s.db.Exec(r.Context(), "DELETE FROM storages WHERE id=$1 AND NOT is_default", req.ID); err != nil {
+		return err
 	}
 	s.forgetStorage(req.ID)
 	return respond(w, 200, map[string]bool{"deleted": true})
+}
+
+func (s *Server) probeBackend(ctx context.Context, b *storage.Backend) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	key := ".picdock-check/" + uuid.NewString()
+	data := []byte("PicDock storage check")
+	if err := b.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "text/plain"); err != nil {
+		return problem(502, "storage_write_failed", "写入测试失败，请检查 Endpoint、Bucket 与访问凭证。")
+	}
+	cleanup := func() error {
+		c, stop := context.WithTimeout(context.Background(), 20*time.Second)
+		defer stop()
+		return b.Delete(c, key)
+	}
+	obj, err := b.Open(ctx, key)
+	if err != nil {
+		_ = cleanup()
+		return problem(502, "storage_read_failed", "读取测试失败，请检查读取权限。")
+	}
+	content, readErr := io.ReadAll(io.LimitReader(obj, 1024))
+	closeErr := obj.Close()
+	deleteErr := cleanup()
+	if errors.Join(readErr, closeErr, deleteErr) != nil || !bytes.Equal(content, data) {
+		return problem(502, "storage_check_failed", "读取或删除测试失败，请检查存储权限。")
+	}
+	return nil
 }
 
 func (s *Server) testStorage(w http.ResponseWriter, r *http.Request) error {
@@ -175,28 +303,172 @@ func (s *Server) testStorage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	key := ".picdock-check/" + uuid.NewString()
-	data := []byte("PicDock storage check")
-	if err = b.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "text/plain"); err != nil {
-		return problem(502, "storage_write_failed", "Storage write failed. Check endpoint, bucket and credentials.")
-	}
-	cleanup := func() error {
-		c, stop := context.WithTimeout(context.Background(), 20*time.Second)
-		defer stop()
-		return b.Delete(c, key)
-	}
-	obj, err := b.Open(ctx, key)
-	if err != nil {
-		_ = cleanup()
-		return problem(502, "storage_read_failed", "Storage read failed")
-	}
-	content, readErr := io.ReadAll(io.LimitReader(obj, 1024))
-	closeErr := obj.Close()
-	deleteErr := cleanup()
-	if errors.Join(readErr, closeErr, deleteErr) != nil || !bytes.Equal(content, data) {
-		return problem(502, "storage_check_failed", "Storage read/delete check failed")
+	if err := s.probeBackend(r.Context(), b); err != nil {
+		return err
 	}
 	return respond(w, 200, map[string]bool{"healthy": true})
+}
+
+func (s *Server) testStorageConfig(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		ID     string         `json:"id"`
+		Kind   string         `json:"kind"`
+		Config storage.Config `json:"config"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	cfg := req.Config
+	cfg.Prefix = strings.Trim(cfg.Prefix, "/")
+	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
+	kind := req.Kind
+	root := filepath.Join(s.cfg.UploadDir, ".picdock-probe")
+	if req.ID != "" {
+		if err := parseID(req.ID); err != nil {
+			return err
+		}
+		existing, err := s.storage(r.Context(), req.ID)
+		if err != nil {
+			return err
+		}
+		kind = existing.Kind
+		root = filepath.Join(s.cfg.UploadDir, existing.ID)
+		if cfg.AccessKey == "" {
+			cfg.AccessKey = existing.Config.AccessKey
+		}
+		if cfg.SecretKey == "" {
+			cfg.SecretKey = existing.Config.SecretKey
+		}
+	}
+	if err := storage.Validate(kind, cfg); err != nil {
+		return problem(400, "invalid_storage", translateStorageError(err))
+	}
+	b, err := storage.New(kind, root, cfg)
+	if err != nil {
+		return problem(400, "invalid_storage", translateStorageError(err))
+	}
+	if err := s.probeBackend(r.Context(), b); err != nil {
+		return err
+	}
+	return respond(w, 200, map[string]bool{"healthy": true})
+}
+
+func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		SourceID string `json:"source_id"`
+		TargetID string `json:"target_id"`
+		Limit    int    `json:"limit"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := parseID(req.SourceID); err != nil {
+		return err
+	}
+	if err := parseID(req.TargetID); err != nil {
+		return err
+	}
+	if req.SourceID == req.TargetID {
+		return problem(400, "same_storage", "源存储和目标存储不能相同")
+	}
+	if req.Limit < 1 || req.Limit > 50 {
+		req.Limit = 20
+	}
+	_, srcBackend, err := s.storageAndBackend(r.Context(), req.SourceID)
+	if err != nil {
+		return err
+	}
+	_, dstBackend, err := s.storageAndBackend(r.Context(), req.TargetID)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.Query(r.Context(), "SELECT id FROM images WHERE storage_id=$1 AND state='ready' ORDER BY created_at ASC, id LIMIT $2", req.SourceID, req.Limit)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	migrated := 0
+	for _, id := range ids {
+		if err := s.migrateOneImage(r.Context(), id, req.SourceID, req.TargetID, srcBackend, dstBackend); err != nil {
+			slog.Error("image migration failed", "image_id", id, "from", req.SourceID, "to", req.TargetID, "error", err)
+			return err
+		}
+		migrated++
+	}
+	var remaining int64
+	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images WHERE storage_id=$1 AND state='ready'", req.SourceID).Scan(&remaining); err != nil {
+		return err
+	}
+	return respond(w, 200, map[string]any{"migrated": migrated, "remaining": remaining})
+}
+
+func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, src, dst *storage.Backend) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var storageID, key, mime string
+	var size int64
+	err = tx.QueryRow(ctx, "SELECT storage_id, object_key, mime, size FROM images WHERE id=$1 AND state='ready' FOR UPDATE", id).Scan(&storageID, &key, &mime, &size)
+	if errors.Is(err, pgx.ErrNoRows) || storageID != srcID {
+		return tx.Commit(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	reader, err := src.Open(ctx, key)
+	if err != nil {
+		return problem(502, "migration_read_failed", "从源存储读取图片失败，迁移已中止。")
+	}
+	putErr := dst.Put(ctx, key, reader, size, mime)
+	closeErr := reader.Close()
+	if errors.Join(putErr, closeErr) != nil {
+		_ = dst.Delete(context.Background(), key)
+		return problem(502, "migration_write_failed", "写入目标存储失败，迁移已中止。")
+	}
+	if _, err = tx.Exec(ctx, "UPDATE images SET storage_id=$1 WHERE id=$2", dstID, id); err != nil {
+		_ = dst.Delete(context.Background(), key)
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.forgetImage(id)
+	if delErr := src.Delete(ctx, key); delErr != nil {
+		slog.Warn("source cleanup after migration failed", "image_id", id, "storage_id", srcID, "error", delErr)
+	}
+	return nil
+}
+
+func translateStorageError(err error) string {
+	switch err.Error() {
+	case "unsupported storage type":
+		return "不支持的存储类型"
+	case "invalid object prefix":
+		return "路径前缀不合法"
+	case "invalid public URL":
+		return "公开访问域名格式不合法"
+	case "bucket and credentials are required":
+		return "Bucket 和访问凭证为必填项"
+	case "invalid bucket name":
+		return "Bucket 名称不合法"
+	case "S3 region is required":
+		return "S3 Region 为必填项"
+	case "endpoint is required":
+		return "Endpoint 为必填项"
+	case "endpoint must be an HTTP(S) origin":
+		return "Endpoint 必须是合法的 HTTP(S) 地址（不要带路径）"
+	default:
+		return err.Error()
+	}
 }

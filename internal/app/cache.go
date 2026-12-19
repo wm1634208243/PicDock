@@ -95,6 +95,16 @@ func (s *Server) thumbnailPath(id string) string {
 	return filepath.Join(s.cfg.UploadDir, ".thumbnails", id+".jpg")
 }
 
+func (s *Server) trashThumbnailPath(id string) string {
+	return filepath.Join(s.cfg.UploadDir, ".thumbnails", "trash-"+id+".jpg")
+}
+
+func (s *Server) invalidateSettingsCache() {
+	s.settingsCacheMu.Lock()
+	s.settingsLoaded = false
+	s.settingsCacheMu.Unlock()
+}
+
 func (s *Server) loadImage(ctx context.Context, id string) (cachedImage, error) {
 	var entry cachedImage
 	err := s.db.QueryRow(ctx, "SELECT storage_id,object_key,mime,extension,size,width,height,sha256,created_at FROM images WHERE id=$1 AND state='ready' AND deleted_at IS NULL", id).Scan(&entry.storageID, &entry.key, &entry.mime, &entry.extension, &entry.size, &entry.width, &entry.height, &entry.sha256, &entry.created)

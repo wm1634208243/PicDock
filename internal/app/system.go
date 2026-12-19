@@ -1,0 +1,271 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type serverSettings struct {
+	TrashRetentionDays int    `json:"trash_retention_days"`
+	DedupeMode         string `json:"dedupe_mode"`
+	HotlinkAllowlist   string `json:"hotlink_allowlist"`
+	CustomCopyTemplate string `json:"custom_copy_template"`
+}
+
+func (s *Server) loadSettings(ctx context.Context) serverSettings {
+	cfg := serverSettings{
+		TrashRetentionDays: 30,
+		DedupeMode:         "off",
+		HotlinkAllowlist:   "",
+		CustomCopyTemplate: "![{alt}]({url})",
+	}
+	rows, err := s.db.Query(ctx, "SELECT key, value FROM settings")
+	if err != nil {
+		return cfg
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			continue
+		}
+		switch k {
+		case "trash_retention_days":
+			if d, err := strconv.Atoi(v); err == nil && d >= 0 && d <= 365 {
+				cfg.TrashRetentionDays = d
+			}
+		case "dedupe_mode":
+			if v == "off" || v == "reuse" {
+				cfg.DedupeMode = v
+			}
+		case "hotlink_allowlist":
+			cfg.HotlinkAllowlist = v
+		case "custom_copy_template":
+			if strings.TrimSpace(v) != "" {
+				cfg.CustomCopyTemplate = v
+			}
+		}
+	}
+	return cfg
+}
+
+func (s *Server) setSetting(ctx context.Context, key, value string) error {
+	_, err := s.db.Exec(ctx, "INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", key, value)
+	return err
+}
+
+func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		TrashRetentionDays *int    `json:"trash_retention_days"`
+		DedupeMode         *string `json:"dedupe_mode"`
+		HotlinkAllowlist   *string `json:"hotlink_allowlist"`
+		CustomCopyTemplate *string `json:"custom_copy_template"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if req.TrashRetentionDays != nil {
+		days := *req.TrashRetentionDays
+		if days < 0 || days > 365 {
+			return problem(400, "invalid_retention_days", "回收站保留天数需为 0（永不清空）或 1–365 天")
+		}
+		if err := s.setSetting(r.Context(), "trash_retention_days", strconv.Itoa(days)); err != nil {
+			return err
+		}
+	}
+	if req.DedupeMode != nil {
+		mode := *req.DedupeMode
+		if mode != "off" && mode != "reuse" {
+			return problem(400, "invalid_dedupe_mode", "去重策略仅支持 off 或 reuse")
+		}
+		if err := s.setSetting(r.Context(), "dedupe_mode", mode); err != nil {
+			return err
+		}
+	}
+	if req.HotlinkAllowlist != nil {
+		list := strings.TrimSpace(*req.HotlinkAllowlist)
+		if len(list) > 2000 {
+			return problem(400, "invalid_allowlist", "防盗链白名单过长")
+		}
+		if err := s.setSetting(r.Context(), "hotlink_allowlist", list); err != nil {
+			return err
+		}
+		s.invalidateSettingsCache()
+	}
+	if req.CustomCopyTemplate != nil {
+		tpl := strings.TrimSpace(*req.CustomCopyTemplate)
+		if tpl == "" || len(tpl) > 500 {
+			return problem(400, "invalid_template", "自定义复制模板不能为空且不超过 500 字节")
+		}
+		if err := s.setSetting(r.Context(), "custom_copy_template", tpl); err != nil {
+			return err
+		}
+	}
+	return respond(w, 200, s.loadSettings(r.Context()))
+}
+
+func (s *Server) hotlinkRules(ctx context.Context) []string {
+	s.settingsCacheMu.RLock()
+	if s.settingsLoaded && time.Now().Before(s.settingsExpires) {
+		rules := s.hotlinkAllowlist
+		s.settingsCacheMu.RUnlock()
+		return rules
+	}
+	s.settingsCacheMu.RUnlock()
+	cfg := s.loadSettings(ctx)
+	var rules []string
+	for _, raw := range strings.FieldsFunc(cfg.HotlinkAllowlist, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == ';' || r == ' '
+	}) {
+		host := strings.ToLower(strings.TrimSpace(raw))
+		if host != "" {
+			rules = append(rules, host)
+		}
+	}
+	s.settingsCacheMu.Lock()
+	s.hotlinkAllowlist = rules
+	s.settingsLoaded = true
+	s.settingsExpires = time.Now().Add(30 * time.Second)
+	s.settingsCacheMu.Unlock()
+	return rules
+}
+
+func (s *Server) checkHotlink(r *http.Request) error {
+	rules := s.hotlinkRules(r.Context())
+	if len(rules) == 0 {
+		return nil
+	}
+	ref := r.Referer()
+	if ref == "" {
+		return nil
+	}
+	u, err := url.Parse(ref)
+	if err != nil || u.Host == "" {
+		return problem(403, "hotlink_forbidden", "禁止盗链访问")
+	}
+	refHost := strings.ToLower(u.Hostname())
+	if pub, err := url.Parse(s.cfg.PublicURL); err == nil && strings.EqualFold(refHost, pub.Hostname()) {
+		return nil
+	}
+	for _, rule := range rules {
+		if rule == refHost {
+			return nil
+		}
+		if strings.HasPrefix(rule, "*.") {
+			suffix := rule[1:] // ".example.com"
+			if strings.HasSuffix(refHost, suffix) || refHost == rule[2:] {
+				return nil
+			}
+		}
+	}
+	return problem(403, "hotlink_forbidden", "来源域名不在防盗链白名单内")
+}
+
+func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) error {
+	var activeImages, activeBytes, trashImages, trashBytes, pendingImages int64
+	if err := s.db.QueryRow(r.Context(), `
+SELECT COUNT(*) FILTER (WHERE state='ready' AND deleted_at IS NULL),
+       COALESCE(SUM(size) FILTER (WHERE state='ready' AND deleted_at IS NULL), 0),
+       COUNT(*) FILTER (WHERE state='ready' AND deleted_at IS NOT NULL),
+       COALESCE(SUM(size) FILTER (WHERE state='ready' AND deleted_at IS NOT NULL), 0),
+       COUNT(*) FILTER (WHERE state IN ('pending','deleting'))
+FROM images`).Scan(&activeImages, &activeBytes, &trashImages, &trashBytes, &pendingImages); err != nil {
+		return err
+	}
+	var storageCount, tokenCount, albumCount int64
+	_ = s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM storages").Scan(&storageCount)
+	_ = s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM upload_tokens").Scan(&tokenCount)
+	_ = s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM albums").Scan(&albumCount)
+	var diskTotal, diskFree uint64
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(s.cfg.UploadDir, &stat); err == nil {
+		diskTotal = stat.Blocks * uint64(stat.Bsize)
+		diskFree = stat.Bavail * uint64(stat.Bsize)
+	}
+	s.lastCleanupMu.RLock()
+	lastCleanup := s.lastCleanupAt
+	s.lastCleanupMu.RUnlock()
+	return respond(w, 200, map[string]any{
+		"version":          AppVersion,
+		"public_url":       s.cfg.PublicURL,
+		"max_upload_mb":    s.cfg.MaxUploadBytes / 1024 / 1024,
+		"active_images":    activeImages,
+		"active_bytes":     activeBytes,
+		"trash_images":     trashImages,
+		"trash_bytes":      trashBytes,
+		"pending_images":   pendingImages,
+		"storage_count":    storageCount,
+		"token_count":      tokenCount,
+		"album_count":      albumCount,
+		"disk_total_bytes": diskTotal,
+		"disk_free_bytes":  diskFree,
+		"last_cleanup_at":  lastCleanup,
+	})
+}
+
+func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	settings := s.loadSettings(ctx)
+	albums := []map[string]any{}
+	if rows, err := s.db.Query(ctx, "SELECT id, name, created_at FROM albums ORDER BY created_at"); err == nil {
+		for rows.Next() {
+			var id, name string
+			var created time.Time
+			if rows.Scan(&id, &name, &created) == nil {
+				albums = append(albums, map[string]any{"id": id, "name": name, "created_at": created})
+			}
+		}
+		rows.Close()
+	}
+	storages := []map[string]any{}
+	if rows, err := s.db.Query(ctx, "SELECT id, name, kind, is_default, created_at FROM storages ORDER BY created_at"); err == nil {
+		for rows.Next() {
+			var id, name, kind string
+			var def bool
+			var created time.Time
+			if rows.Scan(&id, &name, &kind, &def, &created) == nil {
+				storages = append(storages, map[string]any{"id": id, "name": name, "kind": kind, "is_default": def, "created_at": created})
+			}
+		}
+		rows.Close()
+	}
+	images := []map[string]any{}
+	if rows, err := s.db.Query(ctx, "SELECT id, storage_id, album_id, object_key, filename, alt, tags, mime, extension, size, width, height, sha256, state, created_at, deleted_at FROM images ORDER BY created_at DESC"); err == nil {
+		for rows.Next() {
+			var id, storageID, key, filename, alt, mime, ext, sha, state string
+			var albumID *string
+			var tags []string
+			var size int64
+			var width, height int
+			var created time.Time
+			var deleted *time.Time
+			if rows.Scan(&id, &storageID, &albumID, &key, &filename, &alt, &tags, &mime, &ext, &size, &width, &height, &sha, &state, &created, &deleted) == nil {
+				images = append(images, map[string]any{
+					"id": id, "storage_id": storageID, "album_id": albumID, "object_key": key,
+					"filename": filename, "alt": alt, "tags": tags, "mime": mime, "extension": ext,
+					"size": size, "width": width, "height": height, "sha256": sha, "state": state,
+					"created_at": created, "deleted_at": deleted,
+				})
+			}
+		}
+		rows.Close()
+	}
+	payload := map[string]any{
+		"exported_at": time.Now().UTC(),
+		"version":     AppVersion,
+		"settings":    settings,
+		"storages":    storages,
+		"albums":      albums,
+		"images":      images,
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="picdock-metadata-backup.json"`)
+	w.Header().Set("Cache-Control", "no-store")
+	return json.NewEncoder(w).Encode(payload)
+}

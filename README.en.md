@@ -6,14 +6,14 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 
 ## Features
 
-- Drag-and-drop and multi-file uploads, image previews, filename search, storage filtering, and pagination.
-- Copy direct URLs and Markdown, and delete images together with their stored files.
-- Multiple storage instances, default storage selection, connectivity tests, and per-upload storage selection.
-- A bundled PicGo plugin for the desktop app and PicGo Core.
-- Administrator login, session cookies, in-app password changes, upload-only tokens, and token revocation.
-- Five switchable admin UI themes (`magazine`, `soft`, `dark`, `dense`, `photo`; labels in the UI: magazine style, light product, dark workspace, compact admin, photo-first). The choice is stored in browser `localStorage` under `picdock-admin-theme`.
-- PostgreSQL metadata, AES-256-GCM encryption for storage credentials, and SHA-256 hashing for upload tokens.
-- Docker Compose deployment with relative bind mounts for persistent data.
+- **Fast uploads**: Full-window drag-and-drop, **`Ctrl+V / Cmd+V` clipboard paste**, concurrent multi-file uploads with progress bars and per-file retries, optional browser-side WebP conversion (GIFs preserved), and optional SHA-256 deduplication (`reuse`).
+- **Organization & views**: Independent **Grid / Table views**, thumbnail zoom slider (140–380 px), `cover` / `contain` toggle, albums, tags, editable alt text, search across filename/alt/tags, format/storage/album filters, sorting, and `← / →` detail navigation.
+- **Sharing**: Copy direct URLs, Markdown, HTML `<img>`, BBCode, or a custom template; configurable auto-copy mode (`all` / `single` / `off`); batch copy and batch move to album.
+- **Recycle bin**: Deleting moves images to the recycle bin (public `/i/` and `/t/` return 404 immediately, private cached thumbnails for admins). Supports configurable auto-purge days (`0` to disable, or `1–365`), restore, batch physical purge, and empty trash.
+- **Multi-storage**: Local disk, MinIO, Amazon S3 / S3-compatible services, and Alibaba Cloud OSS. Edit endpoint/public URL/credentials (leave blank to keep saved keys), test connections before saving, copy Storage IDs, view active/trash byte stats, and **migrate images across storages**.
+- **Tokens & PicGo**: Upload tokens support optional default storage binding and expiration. Bundled PicGo plugin for desktop and Core.
+- **Clean theming & settings**: Decoupled color themes (`system`, `light`, `dark`, `warm`) and layout views. Dedicated Settings page with hotlink Referer allowlist, diagnostics (disk usage, last cleanup), and JSON metadata export.
+- **Security & deployment**: PostgreSQL metadata, AES-256-GCM encrypted storage credentials, SHA-256 hashed upload tokens, proxy-aware login rate limiting, Docker Compose deployment, and optional prebuilt GHCR images.
 
 This release targets single-administrator deployments. Supported formats are JPEG, PNG, GIF, and WebP. The default upload limit is 20 MB per image, configurable from 1 to 512 MB. Upload validation checks the image format and dimensions, with a 100-megapixel limit.
 
@@ -87,7 +87,7 @@ The optional public URL points to the bucket root, for example `https://cdn.exam
 
 Image URLs use the format `PUBLIC_URL/i/<uuid>.<extension>`. Browser uploads and PicGo share this format. Each image retains its own storage instance, so existing images keep working after a default-storage change.
 
-Storage configuration is fixed after creation. To change an endpoint, credentials, or path, create a new instance and switch the default. Keep the old instance until its images have been removed. This initial implementation preserves the mapping between historical images and storage paths. Cross-storage migration is planned for a later release.
+Saved storage instances support editing name, public URL, endpoint, region, and credentials (leave key fields blank to keep saved secrets), as well as testing configurations before saving. Bucket and path prefix are locked when images exist to protect historical links. To move images to another storage instance, click Migrate on the storage card to copy and switch objects in batches.
 
 ### Bundled MinIO service
 
@@ -189,22 +189,40 @@ Public routes support GET and HEAD without authentication.
 | `/i/{file}`     | Full image URL; `{file}` is `<uuid>.<extension>`                |
 | `/t/{file}`     | Gallery thumbnail; same filename format as the full image route |
 
-| Endpoint                | Request body                                 | Purpose                                                     |
-| ----------------------- | -------------------------------------------- | ----------------------------------------------------------- |
-| `/api/login`            | `{"username":"admin","password":"..."}`      | Sign in and set the session cookie                          |
-| `/api/logout`           | `{}`                                         | End the current session                                     |
-| `/api/session`          | `{}`                                         | Return session status, public URL, and upload limit         |
-| `/api/password`         | `{"current_password":"...","new_password":"..."}` | Verify the current password and update the administrator password |
-| `/api/images/list`      | `{"page":1,"search":"","storage_id":""}`     | Query images, 24 per page                                   |
-| `/api/images/delete`    | `{"id":"..."}`                               | Delete the image and stored object, supports retries        |
-| `/api/storages/list`    | `{}`                                         | List storage instances and IDs, credential fields are empty |
-| `/api/storages/create`  | `{"name":"Blog","kind":"s3","config":{...}}` | Create storage                                              |
-| `/api/storages/default` | `{"id":"..."}`                               | Select default storage                                      |
-| `/api/storages/test`    | `{"id":"..."}`                               | Write, read, and delete a temporary test object             |
-| `/api/storages/delete`  | `{"id":"..."}`                               | Remove an empty, non-default storage instance               |
-| `/api/tokens/list`      | `{}`                                         | List upload-token metadata                                  |
-| `/api/tokens/create`    | `{"name":"MacBook PicGo"}`                   | Create a token and return its plaintext once                |
-| `/api/tokens/revoke`    | `{"id":"..."}`                               | Revoke an upload token                                      |
+| Endpoint                    | Request body                                                                                        | Purpose                                                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `/api/login`                | `{"username":"admin","password":"..."}`                                                             | Sign in and set the session cookie                          |
+| `/api/logout`               | `{}`                                                                                                | End the current session                                     |
+| `/api/session`              | `{}`                                                                                                | Return username, public URL, upload limit, and version      |
+| `/api/password`             | `{"current_password":"...","new_password":"..."}`                                                   | Update administrator password (12–72 bytes)                 |
+| `/api/images/list`          | `{"page":1,"search":"","storage_id":"","album_id":"","format":"","sort":"newest","trashed":false}`  | Query gallery or recycle bin, 24 per page                   |
+| `/api/images/update`        | `{"id":"...","filename":"...","alt":"...","tags":[],"album_id":""}`                                 | Update filename, alt text, tags, or album                   |
+| `/api/images/delete`        | `{"id":"..."}`                                                                                      | Soft-delete image into recycle bin (public routes 404)      |
+| `/api/images/batch-delete`  | `{"ids":["..."]}`                                                                                   | Move up to 100 images to recycle bin                        |
+| `/api/images/batch-album`   | `{"ids":["..."],"album_id":"..."}`                                                                  | Move up to 100 images to an album                           |
+| `/api/images/restore`       | `{"ids":["..."]}`                                                                                   | Restore images from recycle bin                             |
+| `/api/images/purge`         | `{"ids":["..."]}`                                                                                   | Physically delete specified images from storage and DB      |
+| `/api/trash/empty`          | `{}`                                                                                                | Empty recycle bin and physically delete all files           |
+| `/api/trash/settings`       | `{"retention_days":30}`                                                                             | Get or set auto-purge retention days (0 = never)            |
+| `/api/trash/preview/{file}` | GET                                                                                                 | Admin-only cached trash thumbnail (`?full=1` for original)  |
+| `/api/albums/list`          | `{}`                                                                                                | List albums and active image counts                         |
+| `/api/albums/create`        | `{"name":"Blog"}`                                                                                   | Create an album                                             |
+| `/api/albums/rename`        | `{"id":"...","name":"Notes"}`                                                                       | Rename an album                                             |
+| `/api/albums/delete`        | `{"id":"..."}`                                                                                      | Delete an album (images become uncategorized)               |
+| `/api/storages/list`        | `{}`                                                                                                | List storages, IDs, active/trash counts, and byte totals    |
+| `/api/storages/create`      | `{"name":"Blog","kind":"s3","config":{...}}`                                                        | Create storage                                              |
+| `/api/storages/update`      | `{"id":"...","name":"Blog","config":{...}}`                                                         | Update storage (blank keys preserve saved secrets)          |
+| `/api/storages/default`     | `{"id":"..."}`                                                                                      | Select default storage                                      |
+| `/api/storages/test`        | `{"id":"..."}`                                                                                      | Write, read, and delete a temporary test object             |
+| `/api/storages/test-config` | `{"kind":"s3","config":{...}}`                                                                      | Test an unsaved storage configuration                       |
+| `/api/storages/migrate`     | `{"source_id":"...","target_id":"...","limit":20}`                                                  | Batch migrate images from one storage to another            |
+| `/api/storages/delete`      | `{"id":"..."}`                                                                                      | Remove an empty, non-default storage instance               |
+| `/api/tokens/list`          | `{}`                                                                                                | List upload tokens, bound storages, and expirations         |
+| `/api/tokens/create`        | `{"name":"PicGo","storage_id":"","expires_days":0}`                                                 | Create a token and return its plaintext once                |
+| `/api/tokens/revoke`        | `{"id":"..."}`                                                                                      | Revoke an upload token                                      |
+| `/api/settings`             | `{"trash_retention_days":30,"dedupe_mode":"off","hotlink_allowlist":"","custom_copy_template":"..."}` | Get or update server policies                               |
+| `/api/system/info`          | `{}`                                                                                                | Diagnostics: version, usage, disk free space, last cleanup  |
+| `/api/system/export`        | GET                                                                                                 | Download JSON metadata backup (no secrets or token hashes)  |
 
 Storage `config` accepts `endpoint`, `region`, `bucket`, `access_key`, `secret_key`, `prefix`, `public_url`, and `path_style`. Error responses use `{"success":false,"error":{"code":"...","message":"..."}}`.
 

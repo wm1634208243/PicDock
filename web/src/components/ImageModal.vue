@@ -1,0 +1,328 @@
+<script setup>
+import { computed, reactive, ref, watch } from "vue";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  ImageOff,
+  LoaderCircle,
+  RotateCcw,
+  Save,
+  Trash2,
+  X,
+} from "@lucide/vue";
+import { api, buildCopyText, formatBytes, formatDate, tryCopy } from "../lib/api.js";
+
+const props = defineProps({
+  image: { type: Object, default: null },
+  albums: { type: Array, default: () => [] },
+  customTemplate: { type: String, default: "![{alt}]({url})" },
+  hasPrev: { type: Boolean, default: false },
+  hasNext: { type: Boolean, default: false },
+  trashed: { type: Boolean, default: false },
+});
+const emit = defineEmits([
+  "close",
+  "prev",
+  "next",
+  "updated",
+  "delete",
+  "restore",
+  "purge",
+  "notify",
+]);
+
+const form = reactive({
+  filename: "",
+  alt: "",
+  tags: "",
+  album_id: "",
+});
+const saving = ref(false);
+const imgError = ref(false);
+
+watch(
+  () => props.image,
+  (img) => {
+    imgError.value = false;
+    if (img) {
+      form.filename = img.filename || "";
+      form.alt = img.alt || "";
+      form.tags = (img.tags || []).join(", ");
+      form.album_id = img.album_id || "";
+    }
+  },
+  { immediate: true },
+);
+
+const previewSrc = computed(() => {
+  if (!props.image) return "";
+  if (props.trashed) {
+    return `${props.image.thumbnail_url}?full=1`;
+  }
+  return props.image.url;
+});
+
+async function copyFormat(format) {
+  const text = buildCopyText(props.image, format, props.customTemplate);
+  if (await tryCopy(text)) {
+    const names = {
+      url: "直链",
+      markdown: "Markdown",
+      html: "HTML",
+      bbcode: "BBCode",
+      custom: "自定义格式",
+    };
+    emit("notify", `已复制 ${names[format] || "链接"}`);
+  } else {
+    emit("notify", "复制失败，请手动选择复制", true);
+  }
+}
+
+async function copyRaw(label, text) {
+  if (await tryCopy(text)) {
+    emit("notify", `已复制 ${label}`);
+  } else {
+    emit("notify", "复制失败，请手动复制", true);
+  }
+}
+
+async function saveMetadata() {
+  if (!props.image) return;
+  saving.value = true;
+  try {
+    const updated = await api("images/update", {
+      id: props.image.id,
+      filename: form.filename.trim(),
+      alt: form.alt.trim(),
+      tags: form.tags
+        .split(/[,，;；]/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+      album_id: form.album_id,
+    });
+    emit("updated", updated);
+    emit("notify", "图片信息已保存");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div v-if="image" class="modal-backdrop" @click.self="$emit('close')">
+    <section
+      class="modal modal-xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="图片详情"
+    >
+      <div class="modal-head">
+        <h2>{{ image.filename }}</h2>
+        <button
+          type="button"
+          class="btn-icon"
+          aria-label="关闭图片详情"
+          @click="$emit('close')"
+        >
+          <X :size="18" />
+        </button>
+      </div>
+      <div class="detail-layout">
+        <div class="detail-stage checkerboard">
+          <button
+            v-if="hasPrev"
+            type="button"
+            class="nav-arrow prev"
+            aria-label="上一张"
+            @click="$emit('prev')"
+          >
+            <ChevronLeft :size="20" />
+          </button>
+          <div v-if="imgError" class="img-fallback">
+            <ImageOff :size="32" />
+            <span>图片预览加载失败</span>
+          </div>
+          <img
+            v-else
+            :src="previewSrc"
+            :alt="image.alt || image.filename"
+            @error="imgError = true"
+          />
+          <button
+            v-if="hasNext"
+            type="button"
+            class="nav-arrow next"
+            aria-label="下一张"
+            @click="$emit('next')"
+          >
+            <ChevronRight :size="20" />
+          </button>
+        </div>
+
+        <div class="detail-panel">
+          <template v-if="!trashed">
+            <div class="field">
+              <span class="field-label">图片直链</span>
+              <div class="copy-input-group">
+                <input
+                  class="input"
+                  readonly
+                  :value="image.url"
+                  @focus="$event.target.select()"
+                />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  @click="copyFormat('url')"
+                >
+                  <Copy :size="14" />复制
+                </button>
+              </div>
+            </div>
+            <div class="copy-btn-row">
+              <button type="button" class="btn btn-secondary btn-sm" @click="copyFormat('markdown')">
+                Markdown
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="copyFormat('html')">
+                HTML
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="copyFormat('bbcode')">
+                BBCode
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" @click="copyFormat('custom')">
+                自定义模板
+              </button>
+              <a
+                class="btn btn-ghost btn-sm"
+                :href="image.url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink :size="14" />打开原图
+              </a>
+            </div>
+          </template>
+          <div v-else class="notice-banner">
+            <span>该图片当前位于回收站中，对外直链已暂停访问。</span>
+          </div>
+
+          <form style="display: flex; flex-direction: column; gap: 10px" @submit.prevent="saveMetadata">
+            <label class="field">
+              <span class="field-label">文件名</span>
+              <input v-model="form.filename" class="input" required maxlength="255" />
+            </label>
+            <label class="field">
+              <span class="field-label">Alt 描述文本</span>
+              <input
+                v-model="form.alt"
+                class="input"
+                placeholder="用于 Markdown / HTML 的 alt 属性（可选）"
+                maxlength="255"
+              />
+            </label>
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">所属相册</span>
+                <select v-model="form.album_id" class="input">
+                  <option value="">未分类</option>
+                  <option v-for="a in albums" :key="a.id" :value="a.id">
+                    {{ a.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">标签（逗号分隔）</span>
+                <input
+                  v-model="form.tags"
+                  class="input"
+                  placeholder="例如：壁纸, 封面"
+                />
+              </label>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="saving">
+                <LoaderCircle v-if="saving" :size="14" class="spin" />
+                <Save v-else :size="14" />
+                保存信息
+              </button>
+            </div>
+          </form>
+
+          <dl class="kv-list" style="padding-top: 10px; border-top: 1px solid var(--border)">
+            <div>
+              <dt>尺寸 / 大小</dt>
+              <dd>{{ image.width }} × {{ image.height }} · {{ formatBytes(image.size) }}</dd>
+            </div>
+            <div>
+              <dt>格式 / 存储</dt>
+              <dd>{{ (image.extension || "").toUpperCase() }} · {{ image.storage_name }}</dd>
+            </div>
+            <div>
+              <dt>上传时间</dt>
+              <dd>{{ formatDate(image.created_at) }}</dd>
+            </div>
+            <div v-if="trashed && image.deleted_at">
+              <dt>删除时间</dt>
+              <dd>{{ formatDate(image.deleted_at) }}</dd>
+            </div>
+            <div>
+              <dt>UUID</dt>
+              <dd class="mono">
+                <span class="text-truncate" style="max-width: 170px">{{ image.id }}</span>
+                <button
+                  type="button"
+                  class="btn-icon"
+                  style="width: 24px; height: 24px"
+                  aria-label="复制 UUID"
+                  @click="copyRaw('UUID', image.id)"
+                >
+                  <Copy :size="13" />
+                </button>
+              </dd>
+            </div>
+            <div v-if="image.sha256">
+              <dt>SHA-256</dt>
+              <dd class="mono">
+                <span class="text-truncate" style="max-width: 150px">{{ image.sha256 }}</span>
+                <button
+                  type="button"
+                  class="btn-icon"
+                  style="width: 24px; height: 24px"
+                  aria-label="复制 SHA-256"
+                  @click="copyRaw('SHA-256', image.sha256)"
+                >
+                  <Copy :size="13" />
+                </button>
+              </dd>
+            </div>
+          </dl>
+
+          <div
+            style="margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end"
+          >
+            <template v-if="trashed">
+              <button type="button" class="btn btn-secondary btn-sm" @click="$emit('restore', image)">
+                <RotateCcw :size="14" />恢复图片
+              </button>
+              <button type="button" class="btn btn-danger-outline btn-sm" @click="$emit('purge', image)">
+                <Trash2 :size="14" />彻底删除
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="btn btn-danger-outline btn-sm"
+              @click="$emit('delete', image)"
+            >
+              <Trash2 :size="14" />移入回收站
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>

@@ -1,0 +1,551 @@
+<script setup>
+import { computed, reactive, ref } from "vue";
+import {
+  ArrowRightLeft,
+  Copy,
+  HardDrive,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Server,
+  Trash2,
+  X,
+} from "@lucide/vue";
+import { api, formatBytes, tryCopy } from "../lib/api.js";
+
+const props = defineProps({
+  storages: { type: Array, required: true },
+});
+const emit = defineEmits(["refresh", "ask", "notify"]);
+
+const KIND_LABELS = {
+  local: "本地磁盘",
+  minio: "MinIO",
+  s3: "Amazon S3 / S3 兼容",
+  oss: "阿里云 OSS",
+};
+
+const showForm = ref(false);
+const editing = ref(null);
+const busy = ref(false);
+const testingConfig = ref(false);
+const testingId = ref("");
+
+const form = reactive({
+  name: "",
+  kind: "minio",
+  config: {
+    endpoint: "",
+    region: "",
+    bucket: "",
+    access_key: "",
+    secret_key: "",
+    prefix: "",
+    public_url: "",
+    path_style: false,
+  },
+});
+
+const migrateSource = ref(null);
+const migrateTargetId = ref("");
+const migrating = ref(false);
+const migrateDone = ref(0);
+const migrateTotal = ref(0);
+
+const kindHints = computed(() => {
+  switch (form.kind) {
+    case "minio":
+      return {
+        endpointPlaceholder: "http://minio:9000",
+        endpointHelp: "填写 MinIO API 地址（不要带路径），默认自动启用 Path-style。",
+        regionPlaceholder: "us-east-1",
+        akLabel: "Access Key",
+        skLabel: "Secret Key",
+      };
+    case "oss":
+      return {
+        endpointPlaceholder: "https://oss-cn-hangzhou.aliyuncs.com",
+        endpointHelp: "填写阿里云 OSS 的外网或内网 Endpoint（不要包含 Bucket 名）。",
+        regionPlaceholder: "可留空",
+        akLabel: "AccessKey ID",
+        skLabel: "AccessKey Secret",
+      };
+    case "s3":
+    default:
+      return {
+        endpointPlaceholder: "https://s3.ap-southeast-1.amazonaws.com（AWS 官方可留空）",
+        endpointHelp: "Cloudflare R2 / Backblaze B2 等 S3 兼容服务请填写自定义 Endpoint。",
+        regionPlaceholder: "ap-southeast-1（R2 可填 auto）",
+        akLabel: "Access Key ID",
+        skLabel: "Secret Access Key",
+      };
+  }
+});
+
+const lockedBucketPrefix = computed(
+  () =>
+    Boolean(
+      editing.value &&
+        (editing.value.image_count +
+          (editing.value.trash_count || 0) +
+          (editing.value.pending_count || 0) >
+          0),
+    ),
+);
+
+const migrateTargets = computed(() =>
+  props.storages.filter((s) => migrateSource.value && s.id !== migrateSource.value.id),
+);
+
+function resetForm() {
+  form.name = "";
+  form.kind = "minio";
+  Object.assign(form.config, {
+    endpoint: "",
+    region: "",
+    bucket: "",
+    access_key: "",
+    secret_key: "",
+    prefix: "",
+    public_url: "",
+    path_style: false,
+  });
+}
+
+function openCreate() {
+  editing.value = null;
+  resetForm();
+  showForm.value = true;
+}
+
+function openEdit(storage) {
+  editing.value = storage;
+  form.name = storage.name;
+  form.kind = storage.kind;
+  Object.assign(form.config, {
+    endpoint: storage.config?.endpoint || "",
+    region: storage.config?.region || "",
+    bucket: storage.config?.bucket || "",
+    access_key: "",
+    secret_key: "",
+    prefix: storage.config?.prefix || "",
+    public_url: storage.config?.public_url || "",
+    path_style: Boolean(storage.config?.path_style),
+  });
+  showForm.value = true;
+}
+
+async function copyId(id) {
+  if (await tryCopy(id)) {
+    emit("notify", "已复制 Storage ID");
+  } else {
+    emit("notify", "复制失败，请手动复制", true);
+  }
+}
+
+async function testUnsaved() {
+  testingConfig.value = true;
+  try {
+    await api("storages/test-config", {
+      id: editing.value?.id || "",
+      kind: form.kind,
+      config: form.config,
+    });
+    emit("notify", "连接测试通过（读写删正常）");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    testingConfig.value = false;
+  }
+}
+
+async function saveStorage() {
+  busy.value = true;
+  try {
+    if (editing.value) {
+      await api("storages/update", {
+        id: editing.value.id,
+        name: form.name.trim(),
+        config: form.config,
+      });
+      emit("notify", "存储配置已更新");
+    } else {
+      await api("storages/create", {
+        name: form.name.trim(),
+        kind: form.kind,
+        config: form.config,
+      });
+      emit("notify", "存储已添加，建议先测试连接后设为默认");
+    }
+    showForm.value = false;
+    emit("refresh");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function testSaved(storage) {
+  testingId.value = storage.id;
+  try {
+    await api("storages/test", { id: storage.id });
+    emit("notify", `${storage.name} 连接测试通过`);
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    testingId.value = "";
+  }
+}
+
+async function setDefault(storage) {
+  try {
+    await api("storages/default", { id: storage.id });
+    emit("notify", `已将「${storage.name}」设为默认存储`);
+    emit("refresh");
+  } catch (error) {
+    emit("notify", error.message, true);
+  }
+}
+
+function removeStorage(storage) {
+  emit(
+    "ask",
+    "移除这个存储？",
+    `将移除「${storage.name}」的配置。若该存储下仍有图库或回收站图片，需先迁移或彻底删除。`,
+    async () => {
+      await api("storages/delete", { id: storage.id });
+      emit("notify", "存储已移除");
+      emit("refresh");
+    },
+  );
+}
+
+function openMigrate(storage) {
+  migrateSource.value = storage;
+  migrateTargetId.value =
+    props.storages.find((s) => s.id !== storage.id)?.id || "";
+  migrateDone.value = 0;
+  migrateTotal.value =
+    (storage.image_count || 0) + (storage.trash_count || 0);
+}
+
+async function runMigrate() {
+  if (!migrateSource.value || !migrateTargetId.value) return;
+  migrating.value = true;
+  migrateDone.value = 0;
+  try {
+    while (true) {
+      const res = await api("storages/migrate", {
+        source_id: migrateSource.value.id,
+        target_id: migrateTargetId.value,
+        limit: 20,
+      });
+      migrateDone.value += res.migrated;
+      if (res.remaining === 0 || res.migrated === 0) {
+        emit("notify", `迁移完成，共移动 ${migrateDone.value} 张图片`);
+        migrateSource.value = null;
+        emit("refresh");
+        break;
+      }
+    }
+  } catch (error) {
+    emit("notify", error.message, true);
+    emit("refresh");
+  } finally {
+    migrating.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="page-header">
+    <div>
+      <h1>存储空间</h1>
+      <p>管理本地磁盘与对象存储实例，支持编辑域名/凭证、保存前测试连接与跨存储迁移。</p>
+    </div>
+    <button type="button" class="btn btn-primary" @click="openCreate">
+      <Plus :size="16" />添加存储
+    </button>
+  </div>
+
+  <div class="card-grid">
+    <article v-for="s in storages" :key="s.id" class="card storage-card">
+      <div class="storage-card-head">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+          <div class="storage-icon">
+            <HardDrive v-if="s.kind === 'local'" :size="18" />
+            <Server v-else :size="18" />
+          </div>
+          <div style="min-width: 0">
+            <h3 class="text-truncate">{{ s.name }}</h3>
+            <small class="muted">{{ KIND_LABELS[s.kind] || s.kind }}</small>
+          </div>
+        </div>
+        <span v-if="s.is_default" class="badge badge-ok">
+          <span class="status-dot"></span>默认
+        </span>
+      </div>
+
+      <dl class="kv-list">
+        <div>
+          <dt>Storage ID</dt>
+          <dd class="mono">
+            <span class="text-truncate" style="max-width: 150px" :title="s.id">{{ s.id }}</span>
+            <button
+              type="button"
+              class="btn-icon"
+              style="width: 24px; height: 24px"
+              :aria-label="'复制 ' + s.name + ' 的 Storage ID'"
+              @click="copyId(s.id)"
+            >
+              <Copy :size="13" />
+            </button>
+          </dd>
+        </div>
+        <div>
+          <dt>活跃图片</dt>
+          <dd>{{ s.image_count }} 张（{{ formatBytes(s.total_bytes || 0) }}）</dd>
+        </div>
+        <div v-if="s.trash_count">
+          <dt>回收站</dt>
+          <dd>{{ s.trash_count }} 张（{{ formatBytes(s.trash_bytes || 0) }}）</dd>
+        </div>
+        <div>
+          <dt>{{ s.kind === "local" ? "目录" : "Bucket" }}</dt>
+          <dd class="mono">
+            {{ s.kind === "local" ? "./data/uploads/" + s.id.slice(0, 8) + "…" : s.config?.bucket }}
+          </dd>
+        </div>
+        <div v-if="s.config?.prefix">
+          <dt>路径前缀</dt>
+          <dd class="mono">{{ s.config.prefix }}</dd>
+        </div>
+        <div v-if="s.config?.endpoint">
+          <dt>Endpoint</dt>
+          <dd class="mono text-truncate" :title="s.config.endpoint">{{ s.config.endpoint }}</dd>
+        </div>
+        <div v-if="s.kind !== 'local'">
+          <dt>访问模式</dt>
+          <dd v-if="s.config?.public_url" class="text-truncate" :title="s.config.public_url">
+            重定向 · {{ s.config.public_url }}
+          </dd>
+          <dd v-else>服务端代理读取（私有）</dd>
+        </div>
+      </dl>
+
+      <div class="card-footer-actions">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="testingId === s.id" @click="testSaved(s)">
+          <LoaderCircle v-if="testingId === s.id" :size="13" class="spin" />
+          {{ testingId === s.id ? "测试中…" : "测试" }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="openEdit(s)">
+          <Pencil :size="13" />编辑
+        </button>
+        <button
+          v-if="storages.length > 1 && (s.image_count || 0) + (s.trash_count || 0) > 0"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          @click="openMigrate(s)"
+        >
+          <ArrowRightLeft :size="13" />迁移
+        </button>
+        <button v-if="!s.is_default" type="button" class="btn btn-ghost btn-sm" @click="setDefault(s)">
+          设为默认
+        </button>
+        <button
+          v-if="!s.is_default"
+          type="button"
+          class="btn-icon danger"
+          style="margin-left: auto"
+          :aria-label="'移除存储 ' + s.name"
+          @click="removeStorage(s)"
+        >
+          <Trash2 :size="15" />
+        </button>
+      </div>
+    </article>
+  </div>
+
+  <!-- Create / Edit modal -->
+  <div v-if="showForm" class="modal-backdrop" @click.self="!busy && (showForm = false)">
+    <section class="modal" role="dialog" aria-modal="true" :aria-label="editing ? '编辑存储' : '添加存储'">
+      <div class="modal-head">
+        <h2>{{ editing ? `编辑存储：${editing.name}` : "添加存储空间" }}</h2>
+        <button type="button" class="btn-icon" :disabled="busy" aria-label="关闭弹窗" @click="showForm = false">
+          <X :size="18" />
+        </button>
+      </div>
+      <form @submit.prevent="saveStorage">
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <label class="field">
+              <span class="field-label">名称</span>
+              <input v-model="form.name" class="input" placeholder="例如：博客图片" required maxlength="120" />
+            </label>
+            <label class="field">
+              <span class="field-label">存储类型</span>
+              <select v-model="form.kind" class="input" :disabled="Boolean(editing)">
+                <option value="local">本地磁盘</option>
+                <option value="minio">MinIO</option>
+                <option value="s3">Amazon S3 / S3 兼容</option>
+                <option value="oss">阿里云 OSS</option>
+              </select>
+            </label>
+          </div>
+
+          <template v-if="form.kind !== 'local'">
+            <label class="field">
+              <span class="field-label">Endpoint</span>
+              <input
+                v-model="form.config.endpoint"
+                class="input"
+                :placeholder="kindHints.endpointPlaceholder"
+                :required="form.kind !== 's3'"
+              />
+              <span class="field-help">{{ kindHints.endpointHelp }}</span>
+            </label>
+
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">Region</span>
+                <input v-model="form.config.region" class="input" :placeholder="kindHints.regionPlaceholder" />
+              </label>
+              <label class="field">
+                <span class="field-label">Bucket</span>
+                <input
+                  v-model="form.config.bucket"
+                  class="input"
+                  placeholder="picdock"
+                  :disabled="lockedBucketPrefix"
+                  required
+                />
+              </label>
+            </div>
+
+            <label class="field">
+              <span class="field-label">路径前缀（可选）</span>
+              <input
+                v-model="form.config.prefix"
+                class="input"
+                placeholder="images/blog"
+                :disabled="lockedBucketPrefix"
+              />
+              <span v-if="lockedBucketPrefix" class="field-help">
+                该存储下已有图片记录，Bucket 与路径前缀已锁定以保护历史直链。
+              </span>
+            </label>
+
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">{{ kindHints.akLabel }}</span>
+                <input
+                  v-model="form.config.access_key"
+                  class="input"
+                  :placeholder="editing ? '留空保留原密钥' : kindHints.akLabel"
+                  :required="!editing"
+                  autocomplete="off"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">{{ kindHints.skLabel }}</span>
+                <input
+                  v-model="form.config.secret_key"
+                  class="input"
+                  type="password"
+                  :placeholder="editing ? '留空保留原密钥' : kindHints.skLabel"
+                  :required="!editing"
+                  autocomplete="off"
+                />
+              </label>
+            </div>
+
+            <label class="field">
+              <span class="field-label">公开访问域名（可选）</span>
+              <input
+                v-model="form.config.public_url"
+                class="input"
+                placeholder="https://cdn.example.com"
+              />
+              <span class="field-help">
+                留空则由服务端代理读取，适合私有 Bucket（消耗服务器带宽）；填写后 <code>/i/{file}</code> 会重定向至该域名（需指向 Bucket 根路径且允许公开读取）。
+              </span>
+            </label>
+
+            <label v-if="form.kind === 's3'" class="inline-check">
+              <input v-model="form.config.path_style" type="checkbox" />
+              <span>使用 Path-style 访问</span>
+            </label>
+          </template>
+          <p v-else class="field-help">
+            本地磁盘文件保存在挂载目录 <code>./data/uploads/&lt;storage-id&gt;/</code> 下，按实例隔离。
+          </p>
+        </div>
+
+        <div class="modal-foot">
+          <button
+            v-if="form.kind !== 'local'"
+            type="button"
+            class="btn btn-secondary"
+            style="margin-right: auto"
+            :disabled="testingConfig || busy"
+            @click="testUnsaved"
+          >
+            <LoaderCircle v-if="testingConfig" :size="14" class="spin" />
+            测试连接
+          </button>
+          <button type="button" class="btn btn-secondary" :disabled="busy" @click="showForm = false">
+            取消
+          </button>
+          <button type="submit" class="btn btn-primary" :disabled="busy">
+            <LoaderCircle v-if="busy" :size="14" class="spin" />
+            {{ editing ? "保存修改" : "添加存储" }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Migrate modal -->
+  <div v-if="migrateSource" class="modal-backdrop" @click.self="!migrating && (migrateSource = null)">
+    <section class="modal modal-sm" role="dialog" aria-modal="true" aria-label="迁移图片">
+      <div class="modal-head">
+        <h2>从「{{ migrateSource.name }}」迁移图片</h2>
+        <button type="button" class="btn-icon" :disabled="migrating" aria-label="关闭迁移" @click="migrateSource = null">
+          <X :size="18" />
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="font-size: 13px">
+          将把源存储中的 {{ migrateTotal }} 张图片（含回收站）逐批复制到目标存储，校验并切换元数据后再清理源文件。对外直链保持不变。
+        </p>
+        <label class="field">
+          <span class="field-label">目标存储</span>
+          <select v-model="migrateTargetId" class="input" :disabled="migrating">
+            <option v-for="t in migrateTargets" :key="t.id" :value="t.id">
+              {{ t.name }}（{{ KIND_LABELS[t.kind] || t.kind }}）
+            </option>
+          </select>
+        </label>
+        <div v-if="migrating || migrateDone > 0" class="field">
+          <div style="display: flex; justify-content: space-between; font-size: 12px" class="muted">
+            <span>迁移进度</span>
+            <span>{{ migrateDone }} / {{ migrateTotal }}</span>
+          </div>
+          <div class="progress-bar wide">
+            <div :style="{ width: migrateTotal ? Math.min(100, Math.round((migrateDone / migrateTotal) * 100)) + '%' : '0%' }"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" :disabled="migrating" @click="migrateSource = null">
+          取消
+        </button>
+        <button type="button" class="btn btn-primary" :disabled="migrating || !migrateTargetId" @click="runMigrate">
+          <LoaderCircle v-if="migrating" :size="14" class="spin" />
+          {{ migrating ? "迁移中…" : "开始迁移" }}
+        </button>
+      </div>
+    </section>
+  </div>
+</template>

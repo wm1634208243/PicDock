@@ -29,19 +29,27 @@ import (
 //go:embed schema.sql
 var schema string
 
+const AppVersion = "1.2.0"
+
 type Server struct {
-	cfg             Config
-	db              *pgxpool.Pool
-	cipher          cipher.AEAD
-	loginMu         sync.Mutex
-	loginAttempts   map[string]attempt
-	uploadSlots     chan struct{}
-	thumbnailSlots  chan struct{}
-	imageCacheMu    sync.Mutex
-	imageCache      map[string]*list.Element
-	imageCacheOrder *list.List
-	storageCacheMu  sync.RWMutex
-	storageCache    map[string]cachedStorage
+	cfg              Config
+	db               *pgxpool.Pool
+	cipher           cipher.AEAD
+	loginMu          sync.Mutex
+	loginAttempts    map[string]attempt
+	uploadSlots      chan struct{}
+	thumbnailSlots   chan struct{}
+	imageCacheMu     sync.Mutex
+	imageCache       map[string]*list.Element
+	imageCacheOrder  *list.List
+	storageCacheMu   sync.RWMutex
+	storageCache     map[string]cachedStorage
+	settingsCacheMu  sync.RWMutex
+	settingsLoaded   bool
+	settingsExpires  time.Time
+	hotlinkAllowlist []string
+	lastCleanupMu    sync.RWMutex
+	lastCleanupAt    *time.Time
 }
 
 type cachedImage struct {
@@ -83,7 +91,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 1), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage)}
+	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 4), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage)}
 	block, err := aes.NewCipher(cfg.EncryptionKey)
 	if err == nil {
 		s.cipher, err = cipher.NewGCM(block)
@@ -206,25 +214,37 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/password", s.wrap(s.admin(s.changePassword)))
 	mux.HandleFunc("POST /api/upload", s.wrap(s.uploadAuth(s.upload)))
 	mux.HandleFunc("POST /api/images/list", s.wrap(s.admin(s.listImages)))
+	mux.HandleFunc("POST /api/images/update", s.wrap(s.admin(s.updateImage)))
 	mux.HandleFunc("POST /api/images/delete", s.wrap(s.admin(s.deleteImage)))
 	mux.HandleFunc("POST /api/images/batch-delete", s.wrap(s.admin(s.batchDeleteImages)))
+	mux.HandleFunc("POST /api/images/batch-album", s.wrap(s.admin(s.batchAlbumImages)))
 	mux.HandleFunc("POST /api/images/restore", s.wrap(s.admin(s.restoreImages)))
 	mux.HandleFunc("POST /api/images/purge", s.wrap(s.admin(s.purgeImages)))
 	mux.HandleFunc("POST /api/trash/empty", s.wrap(s.admin(s.emptyTrash)))
 	mux.HandleFunc("POST /api/trash/settings", s.wrap(s.admin(s.trashSettings)))
 	mux.HandleFunc("GET /api/trash/preview/{file}", s.wrap(s.admin(s.serveTrashPreview)))
+	mux.HandleFunc("POST /api/albums/list", s.wrap(s.admin(s.listAlbums)))
+	mux.HandleFunc("POST /api/albums/create", s.wrap(s.admin(s.createAlbum)))
+	mux.HandleFunc("POST /api/albums/rename", s.wrap(s.admin(s.renameAlbum)))
+	mux.HandleFunc("POST /api/albums/delete", s.wrap(s.admin(s.deleteAlbum)))
 	mux.HandleFunc("POST /api/storages/list", s.wrap(s.admin(s.listStorages)))
 	mux.HandleFunc("POST /api/storages/create", s.wrap(s.admin(s.createStorage)))
+	mux.HandleFunc("POST /api/storages/update", s.wrap(s.admin(s.updateStorage)))
 	mux.HandleFunc("POST /api/storages/default", s.wrap(s.admin(s.defaultStorage)))
 	mux.HandleFunc("POST /api/storages/delete", s.wrap(s.admin(s.deleteStorage)))
 	mux.HandleFunc("POST /api/storages/test", s.wrap(s.admin(s.testStorage)))
+	mux.HandleFunc("POST /api/storages/test-config", s.wrap(s.admin(s.testStorageConfig)))
+	mux.HandleFunc("POST /api/storages/migrate", s.wrap(s.admin(s.migrateStorage)))
 	mux.HandleFunc("POST /api/tokens/list", s.wrap(s.admin(s.listTokens)))
 	mux.HandleFunc("POST /api/tokens/create", s.wrap(s.admin(s.createToken)))
 	mux.HandleFunc("POST /api/tokens/revoke", s.wrap(s.admin(s.revokeToken)))
+	mux.HandleFunc("POST /api/settings", s.wrap(s.admin(s.settingsHandler)))
+	mux.HandleFunc("POST /api/system/info", s.wrap(s.admin(s.systemInfo)))
+	mux.HandleFunc("GET /api/system/export", s.wrap(s.admin(s.exportMetadata)))
 	mux.HandleFunc("GET /i/{file}", s.wrap(s.serveImage))
 	mux.HandleFunc("GET /t/{file}", s.wrap(s.serveThumbnail))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, problem(404, "not_found", "API endpoint not found"))
+		writeError(w, problem(404, "not_found", "接口不存在"))
 	})
 	mux.Handle("/", web.Handler())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -258,9 +278,9 @@ func respond(w http.ResponseWriter, status int, data any) error {
 }
 
 func writeError(w http.ResponseWriter, err error) {
-	e := &apiError{500, "internal_error", "The operation failed. Check server logs and retry."}
+	e := &apiError{500, "internal_error", "操作失败，请检查服务端日志后重试。"}
 	if !errors.As(err, &e) {
-		e = &apiError{500, "internal_error", "The operation failed. Check server logs and retry."}
+		e = &apiError{500, "internal_error", "操作失败，请检查服务端日志后重试。"}
 		slog.Error("request failed", "error", err)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -274,17 +294,17 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return problem(400, "invalid_request", "Invalid JSON request")
+		return problem(400, "invalid_request", "请求参数格式无效")
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
-		return problem(400, "invalid_request", "Expected a single JSON object")
+		return problem(400, "invalid_request", "请求体只能包含单个 JSON 对象")
 	}
 	return nil
 }
 
 func parseID(value string) error {
 	if _, err := uuid.Parse(value); err != nil {
-		return problem(400, "invalid_id", "Invalid identifier")
+		return problem(400, "invalid_id", "ID 格式无效")
 	}
 	return nil
 }

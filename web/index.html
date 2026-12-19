@@ -1,24 +1,30 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="magazine">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f3efe6" />
+    <meta name="theme-color" content="#f5f6f8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>PicDock · 图片管理</title>
     <script>
       (function () {
         try {
-          var stored = localStorage.getItem("picdock-admin-theme");
-          if (
-            stored === "soft" ||
-            stored === "magazine" ||
-            stored === "dark" ||
-            stored === "dense" ||
-            stored === "photo"
-          ) {
-            document.documentElement.setAttribute("data-theme", stored);
+          var mode = localStorage.getItem("picdock-theme") || "system";
+          var resolved = mode;
+          if (mode === "system") {
+            resolved =
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
           }
+          if (resolved !== "light" && resolved !== "dark" && resolved !== "warm") {
+            resolved = "light";
+          }
+          document.documentElement.setAttribute("data-theme", resolved);
+          var colors = { light: "#f5f6f8", dark: "#0d0f12", warm: "#f6f1e7" };
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", colors[resolved]);
         } catch (e) {}
       })();
     </script>

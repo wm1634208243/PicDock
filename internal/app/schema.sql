@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS storages (
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_default_storage ON storages(is_default) WHERE is_default;
+CREATE TABLE IF NOT EXISTS albums (
+ id UUID PRIMARY KEY,
+ name TEXT NOT NULL UNIQUE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS upload_tokens (
  id UUID PRIMARY KEY,
  name TEXT NOT NULL,
@@ -24,6 +29,8 @@ CREATE TABLE IF NOT EXISTS upload_tokens (
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  last_used_at TIMESTAMPTZ
 );
+ALTER TABLE upload_tokens ADD COLUMN IF NOT EXISTS storage_id UUID REFERENCES storages(id) ON DELETE SET NULL;
+ALTER TABLE upload_tokens ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS images (
  id UUID PRIMARY KEY,
  storage_id UUID NOT NULL REFERENCES storages(id) ON DELETE RESTRICT,
@@ -46,10 +53,20 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE INDEX IF NOT EXISTS images_filename_trgm_idx ON images USING GIN (filename gin_trgm_ops);
 ALTER TABLE images ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS images_deleted_idx ON images(deleted_at DESC, id) WHERE deleted_at IS NOT NULL;
+ALTER TABLE images ADD COLUMN IF NOT EXISTS alt TEXT NOT NULL DEFAULT '';
+ALTER TABLE images ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE images ADD COLUMN IF NOT EXISTS album_id UUID REFERENCES albums(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS images_album_idx ON images(album_id, created_at DESC, id) WHERE album_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS images_sha256_idx ON images(sha256) WHERE state = 'ready' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS images_tags_gin_idx ON images USING GIN (tags);
 CREATE TABLE IF NOT EXISTS settings (
  key TEXT PRIMARY KEY,
  value TEXT NOT NULL
 );
 INSERT INTO settings(key, value) VALUES ('trash_retention_days', '30') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('dedupe_mode', 'off') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('hotlink_allowlist', '') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('custom_copy_template', '![{alt}]({url})') ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
