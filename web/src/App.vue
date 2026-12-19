@@ -104,6 +104,40 @@ function setAutoCopyMode(mode) {
     /* localStorage may be unavailable */
   }
 }
+const GRID_SIZE_KEY = "picdock-grid-size";
+const GRID_FIT_KEY = "picdock-grid-fit";
+function readStoredGridSize() {
+  try {
+    const raw = Number(localStorage.getItem(GRID_SIZE_KEY));
+    if (Number.isFinite(raw) && raw >= 120 && raw <= 420) return raw;
+  } catch {}
+  return null;
+}
+function readStoredGridFit() {
+  try {
+    const raw = localStorage.getItem(GRID_FIT_KEY);
+    if (raw === "contain" || raw === "cover") return raw;
+  } catch {}
+  return "cover";
+}
+const storedGridSize = readStoredGridSize();
+const gridSize = ref(storedGridSize ?? 220);
+const gridSizeCustom = ref(storedGridSize !== null);
+const gridFit = ref(readStoredGridFit());
+function setGridSize(value) {
+  const num = Math.min(420, Math.max(120, Number(value) || 220));
+  gridSize.value = num;
+  gridSizeCustom.value = true;
+  try {
+    localStorage.setItem(GRID_SIZE_KEY, String(num));
+  } catch {}
+}
+function toggleGridFit() {
+  gridFit.value = gridFit.value === "cover" ? "contain" : "cover";
+  try {
+    localStorage.setItem(GRID_FIT_KEY, gridFit.value);
+  } catch {}
+}
 const confirmation = ref(null);
 const confirming = ref(false);
 const THEME_KEY = "picdock-admin-theme";
@@ -1128,16 +1162,44 @@ onUnmounted(() => {
                   : "全选当前页"
               }}</span>
             </label>
-            <div v-if="selectedIds.length" class="batch-actions">
-              <button class="text-button" @click="selectedIds = []">
-                取消选择
-              </button>
-              <button
-                class="secondary batch-danger"
-                @click="batchDeleteSelected"
-              >
-                <Trash2 :size="14" />移入回收站（{{ selectedIds.length }}）
-              </button>
+            <div class="batch-bar-right">
+              <div class="grid-zoom">
+                <label class="grid-zoom-label">
+                  <span>缩放</span>
+                  <input
+                    type="range"
+                    min="120"
+                    max="420"
+                    step="20"
+                    :value="gridSize"
+                    aria-label="缩略图大小"
+                    @input="setGridSize($event.target.value)"
+                  />
+                </label>
+                <button
+                  class="text-button grid-fit-toggle"
+                  type="button"
+                  :title="
+                    gridFit === 'contain'
+                      ? '当前：完整显示，点击切换为裁剪填充'
+                      : '当前：裁剪填充，点击切换为完整显示'
+                  "
+                  @click="toggleGridFit"
+                >
+                  {{ gridFit === "contain" ? "完整" : "裁剪" }}
+                </button>
+              </div>
+              <div v-if="selectedIds.length" class="batch-actions">
+                <button class="text-button" @click="selectedIds = []">
+                  取消选择
+                </button>
+                <button
+                  class="secondary batch-danger"
+                  @click="batchDeleteSelected"
+                >
+                  <Trash2 :size="14" />移入回收站（{{ selectedIds.length }}）
+                </button>
+              </div>
             </div>
           </div>
           <div class="library-stage">
@@ -1153,7 +1215,13 @@ onUnmounted(() => {
                 <span>上传时间</span>
                 <span>操作</span>
               </div>
-              <div v-if="images.length" class="image-grid">
+              <div
+                v-if="images.length"
+                class="image-grid"
+                :data-custom-size="gridSizeCustom ? 'true' : null"
+                :data-fit="gridFit"
+                :style="{ '--grid-min': gridSize + 'px' }"
+              >
                 <article
                   v-for="img in images"
                   :key="img.id"

@@ -2899,6 +2899,77 @@ html[data-theme="photo"] .image-card:first-child:only-child .image-preview {
 html[data-theme="photo"] .pagination {
   margin-top: 12px;
 }
+.batch-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.grid-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.grid-zoom-label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.grid-zoom-label input[type="range"] {
+  width: 96px;
+  padding: 0;
+  margin: 0;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.grid-fit-toggle {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+html[data-theme="dense"] .grid-zoom {
+  display: none;
+}
+html:not([data-theme="dense"]) .image-grid[data-custom-size="true"] {
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--grid-min, 220px)), 1fr)
+  ) !important;
+}
+html:not([data-theme="dense"])
+  .image-grid[data-custom-size="true"]
+  .image-card:first-child,
+html:not([data-theme="dense"])
+  .image-grid[data-custom-size="true"]
+  .image-card:nth-child(5) {
+  grid-row: auto !important;
+  grid-column: auto !important;
+}
+html:not([data-theme="dense"])
+  .image-grid[data-custom-size="true"]
+  .image-card:first-child
+  .image-preview {
+  aspect-ratio: 1.25 !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+html:not([data-theme="dense"])
+  .image-grid[data-fit="contain"]
+  .image-preview
+  > img {
+  object-fit: contain;
+}
 
 @media (prefers-reduced-motion: reduce) {
   * {
