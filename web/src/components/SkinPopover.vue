@@ -13,6 +13,7 @@ import {
   CONTROL_SHAPE_OPTIONS,
   customSkins,
   GALLERY_LAYOUT_OPTIONS,
+  getEffectiveLayout,
   NAV_STYLE_OPTIONS,
   prefs,
   setPref,
@@ -34,11 +35,14 @@ const activeLabel = computed(() => {
   return custom?.name || "皮肤";
 });
 
+const effectiveLayout = computed(() => getEffectiveLayout(prefs.theme));
+
 const hasStructureOverride = computed(() =>
-  Boolean(prefs.galleryLayout || prefs.navStyle || prefs.controlShape),
+  Boolean(prefs.layoutOverride || prefs.galleryLayout || prefs.navStyle || prefs.controlShape),
 );
 
 function resetStructure() {
+  setPref("layoutOverride", false);
   setPref("galleryLayout", "");
   setPref("navStyle", "");
   setPref("controlShape", "");
@@ -174,14 +178,14 @@ onUnmounted(() => {
           <div class="segmented" role="group" aria-label="快捷导航布局">
             <button
               type="button"
-              :class="{ active: prefs.layout === 'sidebar' }"
+              :class="{ active: effectiveLayout === 'sidebar' }"
               @click="setPref('layout', 'sidebar')"
             >
               侧栏
             </button>
             <button
               type="button"
-              :class="{ active: prefs.layout === 'topbar' }"
+              :class="{ active: effectiveLayout === 'topbar' }"
               @click="setPref('layout', 'topbar')"
             >
               顶栏

@@ -30,9 +30,14 @@
           }
           if (allowed[resolved]) {
             document.documentElement.setAttribute("data-theme", resolved);
+            var defaultLayouts = { magazine: "topbar", soft: "sidebar", dark: "sidebar", dense: "sidebar", photo: "topbar" };
+            var skinDefLayout = defaultLayouts[resolved] || "sidebar";
+            var layoutOvr = localStorage.getItem("picdock-layout-override") === "true";
             var layout = localStorage.getItem("picdock-layout");
-            if (layout === "topbar" || layout === "sidebar") {
-              document.documentElement.setAttribute("data-layout", layout);
+            var activeLayout = layoutOvr && (layout === "topbar" || layout === "sidebar") ? layout : skinDefLayout;
+            document.documentElement.setAttribute("data-layout", activeLayout);
+            if (activeLayout !== skinDefLayout) {
+              document.documentElement.setAttribute("data-nav-override", "true");
             }
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute("content", allowed[resolved]);
@@ -45,7 +50,9 @@
                 var root = document.documentElement;
                 root.setAttribute("data-theme", baseMode);
                 root.setAttribute("data-skin-custom", skin.id);
-                if (skin.layout) root.setAttribute("data-layout", skin.layout);
+                var cOvr = localStorage.getItem("picdock-layout-override") === "true";
+                var cLayout = localStorage.getItem("picdock-layout");
+                root.setAttribute("data-layout", cOvr && (cLayout === "topbar" || cLayout === "sidebar") ? cLayout : (skin.layout || "sidebar"));
                 if (skin.density) root.setAttribute("data-density", skin.density);
                 if (skin.font) root.setAttribute("data-font", skin.font);
                 if (skin.surface_style) root.setAttribute("data-surface", skin.surface_style);

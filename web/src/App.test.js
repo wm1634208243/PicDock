@@ -486,7 +486,16 @@ describe("PicDock admin UI", () => {
     await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
     const popover = wrapper.get("[aria-label='皮肤与外观']");
 
-    // Apply overrides on built-in skin (magazine / dense)
+    // Toggle sidebar <-> topbar directly on built-in magazine (default topbar)
+    expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+    await popover.findAll("[aria-label='快捷导航布局'] button")[0].trigger("click");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
+    expect(document.documentElement.getAttribute("data-nav-override")).toBe("true");
+    await popover.findAll("[aria-label='快捷导航布局'] button")[1].trigger("click");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+    expect(document.documentElement.getAttribute("data-nav-override")).toBeNull();
+
+    // Apply overrides on built-in skin (magazine)
     await popover.get("select[aria-label='快捷图库结构']").setValue("mosaic");
     await popover.get("select[aria-label='快捷导航形态']").setValue("slim");
     await popover.get("select[aria-label='快捷控件形态']").setValue("pill");
@@ -499,9 +508,12 @@ describe("PicDock admin UI", () => {
     expect(document.documentElement.getAttribute("data-shape-override")).toBe("true");
     expect(window.localStorage.getItem("picdock-gallery-layout")).toBe("mosaic");
 
-    // Editorial auto-switches to topbar
+    // Editorial auto-switches to topbar; clicking sidebar clears editorial override
     await popover.get("select[aria-label='快捷导航形态']").setValue("editorial");
     expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+    await popover.findAll("[aria-label='快捷导航布局'] button")[0].trigger("click");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
+    expect(document.documentElement.getAttribute("data-nav-style")).toBeNull();
 
     // Switch to custom skin and override its structure, then restore default
     await popover.findAll("button").find((b) => b.text().includes("极光快切")).trigger("click");
@@ -517,6 +529,7 @@ describe("PicDock admin UI", () => {
     expect(document.documentElement.getAttribute("data-shape-override")).toBeNull();
     expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
     expect(window.localStorage.getItem("picdock-gallery-layout")).toBeNull();
+    expect(window.localStorage.getItem("picdock-layout-override")).toBeNull();
     wrapper.unmount();
   });
 

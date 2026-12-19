@@ -8,6 +8,7 @@ const STYLE_ELEMENT_ID = "picdock-custom-skin-style";
 const KEYS = {
   theme: THEME_KEY,
   layout: "picdock-layout",
+  layoutOverride: "picdock-layout-override",
   galleryLayout: "picdock-gallery-layout",
   navStyle: "picdock-nav-style",
   controlShape: "picdock-control-shape",
@@ -21,6 +22,14 @@ const KEYS = {
 };
 
 export const SKIN_IDS = ["magazine", "soft", "dark", "dense", "photo"];
+
+export const SKIN_DEFAULT_LAYOUT = {
+  magazine: "topbar",
+  soft: "sidebar",
+  dark: "sidebar",
+  dense: "sidebar",
+  photo: "topbar",
+};
 
 export const LAYOUT_OPTIONS = [
   { id: "sidebar", label: "左侧边栏" },
@@ -357,6 +366,22 @@ function clearCustomConfigAttrs() {
   }
 }
 
+export function getSkinDefaultLayout(mode = prefs.theme) {
+  if (SKIN_IDS.includes(mode) || mode === "system") {
+    const resolved = resolveTheme(mode);
+    return SKIN_DEFAULT_LAYOUT[resolved] || "sidebar";
+  }
+  const skin = findCustomSkin(mode);
+  return skin && ["sidebar", "topbar"].includes(skin.layout) ? skin.layout : "sidebar";
+}
+
+export function getEffectiveLayout(mode = prefs.theme) {
+  if (prefs.layoutOverride && (prefs.layout === "sidebar" || prefs.layout === "topbar")) {
+    return prefs.layout;
+  }
+  return getSkinDefaultLayout(mode);
+}
+
 function clearStructureOverrideAttrs() {
   const root = document.documentElement;
   root.removeAttribute("data-gallery-override");
@@ -367,6 +392,10 @@ function clearStructureOverrideAttrs() {
 function applyStructureOverrides() {
   const root = document.documentElement;
   const isBuiltin = SKIN_IDS.includes(prefs.theme) || prefs.theme === "system";
+  const defaultLayout = getSkinDefaultLayout(prefs.theme);
+  const activeLayout = getEffectiveLayout(prefs.theme);
+  root.setAttribute("data-layout", activeLayout);
+
   if (prefs.galleryLayout) {
     root.setAttribute("data-gallery-layout", prefs.galleryLayout);
     root.setAttribute("data-gallery-override", "true");
@@ -374,13 +403,19 @@ function applyStructureOverrides() {
     root.removeAttribute("data-gallery-override");
     if (isBuiltin) root.removeAttribute("data-gallery-layout");
   }
+
+  const layoutDiffersFromSkin = isBuiltin && prefs.layoutOverride && activeLayout !== defaultLayout;
   if (prefs.navStyle) {
     root.setAttribute("data-nav-style", prefs.navStyle);
+    root.setAttribute("data-nav-override", "true");
+  } else if (layoutDiffersFromSkin) {
+    root.removeAttribute("data-nav-style");
     root.setAttribute("data-nav-override", "true");
   } else {
     root.removeAttribute("data-nav-override");
     if (isBuiltin) root.removeAttribute("data-nav-style");
   }
+
   if (prefs.controlShape) {
     root.setAttribute("data-control-shape", prefs.controlShape);
     root.setAttribute("data-shape-override", "true");
@@ -687,6 +722,7 @@ export function downloadSkinTemplate() {
 const storedSize = Number(read(KEYS.gridSize, "220"));
 const storedQuality = Number(read(KEYS.webpQuality, "82"));
 const storedLayout = read(KEYS.layout, "sidebar");
+const storedLayoutOverride = read(KEYS.layoutOverride, "") === "true";
 const storedGalleryLayout = read(KEYS.galleryLayout, "");
 const storedNavStyle = read(KEYS.navStyle, "");
 const storedControlShape = read(KEYS.controlShape, "");
@@ -702,6 +738,7 @@ const VALID_CONTROL_SHAPES = ["default", "sharp", "compact", "rounded", "pill"];
 export const prefs = reactive({
   theme: readInitialTheme(),
   layout: ["sidebar", "topbar"].includes(storedLayout) ? storedLayout : "sidebar",
+  layoutOverride: storedLayoutOverride,
   galleryLayout: VALID_GALLERY_LAYOUTS.includes(storedGalleryLayout) ? storedGalleryLayout : "",
   navStyle: VALID_NAV_STYLES.includes(storedNavStyle) ? storedNavStyle : "",
   controlShape: VALID_CONTROL_SHAPES.includes(storedControlShape) ? storedControlShape : "",
@@ -728,6 +765,17 @@ export const prefs = reactive({
 
 export function setPref(key, value) {
   prefs[key] = value;
+  if (key === "layoutOverride") {
+    if (value) {
+      write(KEYS.layoutOverride, "true");
+    } else {
+      removeKey(KEYS.layoutOverride);
+      removeKey(KEYS.layout);
+      prefs.layout = getSkinDefaultLayout(prefs.theme);
+    }
+    applyStructureOverrides();
+    return;
+  }
   if (key === "galleryLayout" || key === "navStyle" || key === "controlShape") {
     if (value) {
       write(KEYS[key], value);
@@ -736,12 +784,14 @@ export function setPref(key, value) {
     }
     if (key === "navStyle" && value === "slim") {
       prefs.layout = "sidebar";
+      prefs.layoutOverride = true;
       write(KEYS.layout, "sidebar");
-      document.documentElement.setAttribute("data-layout", "sidebar");
+      write(KEYS.layoutOverride, "true");
     } else if (key === "navStyle" && value === "editorial") {
       prefs.layout = "topbar";
+      prefs.layoutOverride = true;
       write(KEYS.layout, "topbar");
-      document.documentElement.setAttribute("data-layout", "topbar");
+      write(KEYS.layoutOverride, "true");
     }
     // When reverting a custom skin's quick override back to "", restore that skin's own field.
     const isCustom = !SKIN_IDS.includes(prefs.theme) && prefs.theme !== "system";
@@ -760,7 +810,20 @@ export function setPref(key, value) {
     applyTheme(value);
   }
   if (key === "layout") {
-    document.documentElement.setAttribute("data-layout", value === "topbar" ? "topbar" : "sidebar");
+    const next = value === "topbar" ? "topbar" : "sidebar";
+    prefs.layout = next;
+    prefs.layoutOverride = true;
+    write(KEYS.layout, next);
+    write(KEYS.layoutOverride, "true");
+    // Clear an incompatible navStyle so switching sidebar <-> topbar always takes effect visibly.
+    if (next === "sidebar" && prefs.navStyle === "editorial") {
+      prefs.navStyle = "";
+      removeKey(KEYS.navStyle);
+    } else if (next === "topbar" && prefs.navStyle === "slim") {
+      prefs.navStyle = "";
+      removeKey(KEYS.navStyle);
+    }
+    applyStructureOverrides();
   }
 }
 
