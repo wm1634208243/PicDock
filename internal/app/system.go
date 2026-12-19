@@ -12,18 +12,30 @@ import (
 )
 
 type serverSettings struct {
-	TrashRetentionDays int    `json:"trash_retention_days"`
-	DedupeMode         string `json:"dedupe_mode"`
-	HotlinkAllowlist   string `json:"hotlink_allowlist"`
-	CustomCopyTemplate string `json:"custom_copy_template"`
+	TrashRetentionDays    int    `json:"trash_retention_days"`
+	DedupeMode            string `json:"dedupe_mode"`
+	HotlinkAllowlist      string `json:"hotlink_allowlist"`
+	CustomCopyTemplate    string `json:"custom_copy_template"`
+	PublicGalleryEnabled  bool   `json:"public_gallery_enabled"`
+	PublicGalleryScope    string `json:"public_gallery_scope"`
+	PublicGalleryTitle    string `json:"public_gallery_title"`
+	PublicGallerySubtitle string `json:"public_gallery_subtitle"`
+	ActivePublicTheme     string `json:"active_public_theme"`
+	PublicCustomHead      string `json:"public_custom_head"`
+	PublicCustomBody      string `json:"public_custom_body"`
 }
 
 func (s *Server) loadSettings(ctx context.Context) serverSettings {
 	cfg := serverSettings{
-		TrashRetentionDays: 30,
-		DedupeMode:         "off",
-		HotlinkAllowlist:   "",
-		CustomCopyTemplate: "![{alt}]({url})",
+		TrashRetentionDays:    30,
+		DedupeMode:            "off",
+		HotlinkAllowlist:      "",
+		CustomCopyTemplate:    "![{alt}]({url})",
+		PublicGalleryEnabled:  false,
+		PublicGalleryScope:    "albums",
+		PublicGalleryTitle:    "PicDock 画廊",
+		PublicGallerySubtitle: "精选公开图片与相册",
+		ActivePublicTheme:     "default",
 	}
 	rows, err := s.db.Query(ctx, "SELECT key, value FROM settings")
 	if err != nil {
@@ -50,6 +62,26 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 			if strings.TrimSpace(v) != "" {
 				cfg.CustomCopyTemplate = v
 			}
+		case "public_gallery_enabled":
+			cfg.PublicGalleryEnabled = v == "true"
+		case "public_gallery_scope":
+			if v == "albums" || v == "all" {
+				cfg.PublicGalleryScope = v
+			}
+		case "public_gallery_title":
+			if strings.TrimSpace(v) != "" {
+				cfg.PublicGalleryTitle = v
+			}
+		case "public_gallery_subtitle":
+			cfg.PublicGallerySubtitle = v
+		case "active_public_theme":
+			if strings.TrimSpace(v) != "" {
+				cfg.ActivePublicTheme = strings.ToLower(strings.TrimSpace(v))
+			}
+		case "public_custom_head":
+			cfg.PublicCustomHead = v
+		case "public_custom_body":
+			cfg.PublicCustomBody = v
 		}
 	}
 	return cfg
@@ -62,10 +94,17 @@ func (s *Server) setSetting(ctx context.Context, key, value string) error {
 
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		TrashRetentionDays *int    `json:"trash_retention_days"`
-		DedupeMode         *string `json:"dedupe_mode"`
-		HotlinkAllowlist   *string `json:"hotlink_allowlist"`
-		CustomCopyTemplate *string `json:"custom_copy_template"`
+		TrashRetentionDays    *int    `json:"trash_retention_days"`
+		DedupeMode            *string `json:"dedupe_mode"`
+		HotlinkAllowlist      *string `json:"hotlink_allowlist"`
+		CustomCopyTemplate    *string `json:"custom_copy_template"`
+		PublicGalleryEnabled  *bool   `json:"public_gallery_enabled"`
+		PublicGalleryScope    *string `json:"public_gallery_scope"`
+		PublicGalleryTitle    *string `json:"public_gallery_title"`
+		PublicGallerySubtitle *string `json:"public_gallery_subtitle"`
+		ActivePublicTheme     *string `json:"active_public_theme"`
+		PublicCustomHead      *string `json:"public_custom_head"`
+		PublicCustomBody      *string `json:"public_custom_body"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		return err
@@ -104,6 +143,67 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 			return problem(400, "invalid_template", "自定义复制模板不能为空且不超过 500 字节")
 		}
 		if err := s.setSetting(r.Context(), "custom_copy_template", tpl); err != nil {
+			return err
+		}
+	}
+	if req.PublicGalleryEnabled != nil {
+		val := "false"
+		if *req.PublicGalleryEnabled {
+			val = "true"
+		}
+		if err := s.setSetting(r.Context(), "public_gallery_enabled", val); err != nil {
+			return err
+		}
+	}
+	if req.PublicGalleryScope != nil {
+		scope := *req.PublicGalleryScope
+		if scope != "albums" && scope != "all" {
+			return problem(400, "invalid_gallery_scope", "公开范围仅支持 albums 或 all")
+		}
+		if err := s.setSetting(r.Context(), "public_gallery_scope", scope); err != nil {
+			return err
+		}
+	}
+	if req.PublicGalleryTitle != nil {
+		title := strings.TrimSpace(*req.PublicGalleryTitle)
+		if title == "" || len(title) > 120 {
+			return problem(400, "invalid_gallery_title", "画廊标题不能为空且不超过 120 字节")
+		}
+		if err := s.setSetting(r.Context(), "public_gallery_title", title); err != nil {
+			return err
+		}
+	}
+	if req.PublicGallerySubtitle != nil {
+		sub := strings.TrimSpace(*req.PublicGallerySubtitle)
+		if len(sub) > 240 {
+			return problem(400, "invalid_gallery_subtitle", "画廊副标题不能超过 240 字节")
+		}
+		if err := s.setSetting(r.Context(), "public_gallery_subtitle", sub); err != nil {
+			return err
+		}
+	}
+	if req.ActivePublicTheme != nil {
+		short := strings.ToLower(strings.TrimSpace(*req.ActivePublicTheme))
+		if short != "default" && !skinIDPattern.MatchString(short) {
+			return problem(400, "invalid_theme_short", "主题标识格式无效")
+		}
+		if err := s.setSetting(r.Context(), "active_public_theme", short); err != nil {
+			return err
+		}
+	}
+	if req.PublicCustomHead != nil {
+		if len(*req.PublicCustomHead) > 8192 {
+			return problem(400, "invalid_custom_head", "自定义 Head 片段不能超过 8 KB")
+		}
+		if err := s.setSetting(r.Context(), "public_custom_head", *req.PublicCustomHead); err != nil {
+			return err
+		}
+	}
+	if req.PublicCustomBody != nil {
+		if len(*req.PublicCustomBody) > 8192 {
+			return problem(400, "invalid_custom_body", "自定义 Body 片段不能超过 8 KB")
+		}
+		if err := s.setSetting(r.Context(), "public_custom_body", *req.PublicCustomBody); err != nil {
 			return err
 		}
 	}

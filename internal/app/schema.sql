@@ -80,3 +80,17 @@ INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING;
+ALTER TABLE albums ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS spa_theme_configs (
+ short TEXT PRIMARY KEY,
+ config JSONB NOT NULL DEFAULT '{}'::jsonb,
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO settings(key, value) VALUES ('public_gallery_enabled', 'false') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('public_gallery_scope', 'albums') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('public_gallery_title', 'PicDock 画廊') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('public_gallery_subtitle', '精选公开图片与相册') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('active_public_theme', 'default') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('public_custom_head', '') ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('public_custom_body', '') ON CONFLICT DO NOTHING;
+INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT DO NOTHING;

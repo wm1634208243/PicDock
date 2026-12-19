@@ -448,4 +448,70 @@ describe("PicDock admin UI", () => {
     expect(studio.text()).toContain("卡片圆角");
     wrapper.unmount();
   });
+
+  test("manages pluggable SPA themes and toggles album public visibility", async () => {
+    let albumPublic = false;
+    const visibilityCalls = [];
+    const spaSaveCalls = [];
+    mockApi(
+      signedInHandlers({
+        "albums/list": () =>
+          success([{ ...sampleAlbum, is_public: albumPublic }]),
+        "albums/visibility": (body) => {
+          visibilityCalls.push(body);
+          albumPublic = body.is_public;
+          return success(body);
+        },
+        "spa-themes/list": () =>
+          success([
+            {
+              short: "default",
+              name: "PicDock 默认画廊",
+              description: "内置零依赖画廊",
+              version: "1.0.0",
+              author: "PicDock",
+              builtin: true,
+              active: true,
+              configuration: {
+                type: "managed",
+                name: "默认画廊设置",
+                data: [
+                  { key: "columns", name: "桌面端列数", type: "select", options: "2,3,4,5", default: "4" },
+                ],
+              },
+              config_values: { columns: "4" },
+            },
+          ]),
+        "spa-themes/settings": (body) => {
+          spaSaveCalls.push(body);
+          return success(body);
+        },
+      }),
+    );
+    const wrapper = await mountApp();
+
+    // Toggle album public visibility.
+    await navButton(wrapper, "相册管理").trigger("click");
+    await flushPromises();
+    await wrapper.get("button[aria-label='设为公开 博客配图']").trigger("click");
+    await flushPromises();
+    expect(visibilityCalls).toEqual([{ id: sampleAlbum.id, is_public: true }]);
+    expect(wrapper.text()).toContain("公开");
+
+    // Navigate to Public Gallery & configure default SPA theme.
+    await navButton(wrapper, "公开画廊").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("PicDock 默认画廊");
+    expect(wrapper.text()).toContain("/admin/");
+    const configBtn = wrapper
+      .findAll(".theme-pack-card button")
+      .find((b) => b.text().includes("配置"));
+    await configBtn.trigger("click");
+    const modal = wrapper.get("[aria-label='SPA 主题配置']");
+    await modal.get("select").setValue("3");
+    await modal.findAll("button").find((b) => b.text().includes("保存配置")).trigger("click");
+    await flushPromises();
+    expect(spaSaveCalls).toEqual([{ short: "default", data: { columns: "3" } }]);
+    wrapper.unmount();
+  });
 });

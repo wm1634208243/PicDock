@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PicDock 画廊</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span id="site-title">PicDock 画廊</span>
+        </a>
+        <div class="header-actions">
+          <div class="search-wrap">
+            <input id="search-input" type="search" placeholder="搜索图片 / 标签…" aria-label="搜索公开图片" />
+          </div>
+          <div class="layout-toggle" role="group" aria-label="切换排版">
+            <button id="btn-grid" type="button" class="active">网格</button>
+            <button id="btn-masonry" type="button">瀑布流</button>
+          </div>
+          <a class="admin-link" href="/admin/">管理后台</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <h1 id="hero-title">PicDock 画廊</h1>
+        <p id="hero-subtitle">精选公开图片与相册</p>
+      </section>
+
+      <nav id="album-tabs" class="album-tabs" aria-label="相册筛选"></nav>
+
+      <section id="gallery" class="gallery-grid" aria-live="polite"></section>
+
+      <div id="empty" class="empty hidden">
+        <p id="empty-text">暂无公开图片</p>
+      </div>
+
+      <div id="pager" class="pager hidden">
+        <button id="prev-page" type="button" class="btn">上一页</button>
+        <span id="page-info" class="muted"></span>
+        <button id="next-page" type="button" class="btn">下一页</button>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <span id="footer-note">Powered by PicDock</span>
+      <a href="/admin/">管理后台</a>
+    </footer>
+
+    <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="图片预览">
+      <button id="lb-close" type="button" class="lb-btn lb-close" aria-label="关闭预览">×</button>
+      <button id="lb-prev" type="button" class="lb-btn lb-prev" aria-label="上一张">‹</button>
+      <button id="lb-next" type="button" class="lb-btn lb-next" aria-label="下一张">›</button>
+      <div class="lb-content">
+        <img id="lb-img" alt="" />
+        <div class="lb-bar">
+          <div class="lb-meta">
+            <strong id="lb-name"></strong>
+            <small id="lb-info"></small>
+          </div>
+          <div class="lb-actions">
+            <button id="lb-copy" type="button" class="btn primary">复制直链</button>
+            <a id="lb-open" class="btn" target="_blank" rel="noopener noreferrer">打开原图</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

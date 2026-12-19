@@ -7,6 +7,7 @@ describe("Vite development proxy", () => {
       "/api": "http://127.0.0.1:8080",
       "/i": "http://127.0.0.1:8080",
       "/t": "http://127.0.0.1:8080",
+      "/theme-assets": "http://127.0.0.1:8080",
     });
   });
 });

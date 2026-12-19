@@ -226,6 +226,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/albums/list", s.wrap(s.admin(s.listAlbums)))
 	mux.HandleFunc("POST /api/albums/create", s.wrap(s.admin(s.createAlbum)))
 	mux.HandleFunc("POST /api/albums/rename", s.wrap(s.admin(s.renameAlbum)))
+	mux.HandleFunc("POST /api/albums/visibility", s.wrap(s.admin(s.setAlbumVisibility)))
 	mux.HandleFunc("POST /api/albums/delete", s.wrap(s.admin(s.deleteAlbum)))
 	mux.HandleFunc("POST /api/storages/list", s.wrap(s.admin(s.listStorages)))
 	mux.HandleFunc("POST /api/storages/create", s.wrap(s.admin(s.createStorage)))
@@ -245,6 +246,17 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/skins/install-url", s.wrap(s.admin(s.installSkinFromURL)))
 	mux.HandleFunc("GET /api/skins/export", s.wrap(s.admin(s.exportSkinZip)))
 	mux.HandleFunc("POST /api/skins/delete", s.wrap(s.admin(s.deleteSkin)))
+	mux.HandleFunc("POST /api/spa-themes/list", s.wrap(s.admin(s.listSPAThemes)))
+	mux.HandleFunc("POST /api/spa-themes/upload", s.wrap(s.admin(s.uploadSPATheme)))
+	mux.HandleFunc("POST /api/spa-themes/install-url", s.wrap(s.admin(s.installSPAThemeFromURL)))
+	mux.HandleFunc("POST /api/spa-themes/activate", s.wrap(s.admin(s.activateSPATheme)))
+	mux.HandleFunc("POST /api/spa-themes/settings", s.wrap(s.admin(s.saveSPAThemeSettings)))
+	mux.HandleFunc("POST /api/spa-themes/delete", s.wrap(s.admin(s.deleteSPATheme)))
+	mux.HandleFunc("GET /api/spa-themes/preview/{short}/{path...}", s.wrap(s.serveSPAThemePreview))
+	mux.HandleFunc("GET /api/spa-themes/template", s.wrap(s.admin(s.downloadSPAThemeTemplate)))
+	mux.HandleFunc("GET /api/public/site", s.wrap(s.publicSiteInfo))
+	mux.HandleFunc("GET /api/public/albums", s.wrap(s.publicAlbums))
+	mux.HandleFunc("GET /api/public/images", s.wrap(s.publicImages))
 	mux.HandleFunc("GET /theme-assets/{id}/{path...}", s.wrap(s.serveThemeAsset))
 	mux.HandleFunc("POST /api/system/info", s.wrap(s.admin(s.systemInfo)))
 	mux.HandleFunc("GET /api/system/export", s.wrap(s.admin(s.exportMetadata)))
@@ -253,12 +265,18 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, problem(404, "not_found", "接口不存在"))
 	})
-	mux.Handle("/", web.Handler())
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusFound)
+	})
+	mux.Handle("/admin/", web.Handler())
+	mux.HandleFunc("/", s.servePublicSPA)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: http: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		if strings.HasPrefix(r.URL.Path, "/admin") || strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: http: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

@@ -13,6 +13,7 @@
 - **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
 - **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；附带 PicGo 桌面端与 Core 本地插件。
 - **5 套原创皮肤 + Komari 风格主题包系统**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**可视化主题工坊**（导航布局、字体风格、界面密度、扁平/描边/阴影/毛玻璃质感、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 主题包上传与导出**（支持 `picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，绝不执行第三方 JS。
+- **公开画廊 & 可插拔 SPA 主题包**：参考 Komari 架构，管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式瀑布流/网格画廊与 `.zip` 开发模板。
 - **安全与部署**：PostgreSQL 元数据、AES-256-GCM 加密存储凭证、SHA-256 摘要保存上传凭证、兼容反向代理的登录限流；Docker Compose 部署并支持可选 GHCR 预构建镜像。
 
 当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP，默认单文件上限 20 MB，可配置为 1–512 MB。上传时校验图片格式与尺寸，上限为一亿像素。
@@ -228,6 +229,17 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/skins/export`      | GET `?id=<id>`                                      | 将指定主题打包导出为 `.picdock-theme.zip`          |
 | `/api/skins/delete`      | `{"id":"..."}`                                      | 删除自定义主题及 `.themes/<id>` 资源目录           |
 | `/theme-assets/{id}/{path}` | GET（公开）                                      | 访问已安装主题包的预览图、壁纸与 `.woff2` 字体资源 |
+| `/api/albums/visibility` | `{"id":"...","is_public":true}`                     | 设置相册在公开画廊中的可见性                       |
+| `/api/spa-themes/list`   | `{}`                                                | 查询内置默认与已安装的可插拔 SPA 主题包列表        |
+| `/api/spa-themes/upload` | `multipart/form-data`（`file`）                     | 上传并校验 `.zip` SPA 主题包（上限 32 MB）        |
+| `/api/spa-themes/install-url` | `{"url":"https://github.com/owner/repo"}`      | 从 GitHub 仓库最新 Release 或直链安装 SPA 主题包   |
+| `/api/spa-themes/activate` | `{"short":"..."}`                                 | 切换公开画廊 `/` 当前启用的 SPA 主题               |
+| `/api/spa-themes/settings` | `{"short":"...","data":{...}}`                    | 保存 SPA 主题 `managed` 配置项                     |
+| `/api/spa-themes/delete` | `{"short":"..."}`                                   | 删除非默认 SPA 主题包及其 `dist/` 目录             |
+| `/api/spa-themes/template` | GET                                               | 下载可改写的 SPA 主题开发模板（`.zip`）            |
+| `/api/public/site`       | GET（公开）                                         | 读取公开画廊开关、站点信息与当前主题配置           |
+| `/api/public/albums`     | GET（公开）                                         | 读取公开相册列表与封面                             |
+| `/api/public/images`     | GET（公开 `?page=&album_id=&q=`）                   | 分页查询公开图片（严格排除回收站与未公开相册）     |
 | `/api/system/info`       | `{}`                                                | 返回版本、空间占用、磁盘剩余及上次清理时间         |
 | `/api/system/export`     | GET                                                 | 下载 JSON 元数据备份（不含存储密钥和凭证哈希）     |
 

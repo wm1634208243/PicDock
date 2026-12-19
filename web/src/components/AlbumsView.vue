@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from "vue";
-import { Folder, FolderPlus, Pencil, Trash2, ArrowUpRight, Check, X } from "@lucide/vue";
+import { Folder, FolderPlus, Pencil, Trash2, ArrowUpRight, Check, X, Globe, Lock } from "@lucide/vue";
 import { api, formatDate } from "../lib/api.js";
 
 const props = defineProps({
@@ -47,6 +47,17 @@ async function saveEdit(album) {
   }
 }
 
+async function toggleVisibility(album) {
+  try {
+    const next = !album.is_public;
+    await api("albums/visibility", { id: album.id, is_public: next });
+    emit("notify", next ? `相册「${album.name}」已设为公开` : `相册「${album.name}」已设为私有`);
+    emit("refresh");
+  } catch (error) {
+    emit("notify", error.message, true);
+  }
+}
+
 function removeAlbum(album) {
   emit(
     "ask",
@@ -65,7 +76,7 @@ function removeAlbum(album) {
   <div class="page-header">
     <div>
       <h1>相册管理</h1>
-      <p>按项目、博客或场景整理图片；删除相册不会删除图片本身。</p>
+      <p>按项目、博客或场景整理图片；标记为「公开」的相册会在公开画廊（<code>/</code>）展示。</p>
     </div>
   </div>
 
@@ -98,7 +109,12 @@ function removeAlbum(album) {
             />
           </template>
           <div v-else style="min-width: 0">
-            <h3 class="text-truncate">{{ album.name }}</h3>
+            <div style="display: flex; align-items: center; gap: 6px">
+              <h3 class="text-truncate">{{ album.name }}</h3>
+              <span v-if="album.is_public" class="badge badge-ok">
+                <Globe :size="10" />公开
+              </span>
+            </div>
             <small class="muted">{{ album.image_count }} 张图片</small>
           </div>
         </div>
@@ -115,6 +131,16 @@ function removeAlbum(album) {
       <div class="card-footer-actions">
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('open-album', album.id)">
           查看图片 <ArrowUpRight :size="14" />
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :aria-label="(album.is_public ? '设为私有 ' : '设为公开 ') + album.name"
+          @click="toggleVisibility(album)"
+        >
+          <Lock v-if="album.is_public" :size="14" />
+          <Globe v-else :size="14" />
+          {{ album.is_public ? "设为私有" : "设为公开" }}
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="startEdit(album)">
           <Pencil :size="14" />重命名

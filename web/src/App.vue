@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import {
   BookOpen,
   Folder,
+  Globe,
   HardDrive,
   Images,
   KeyRound,
@@ -20,6 +21,7 @@ import TrashView from "./components/TrashView.vue";
 import StoragesView from "./components/StoragesView.vue";
 import TokensView from "./components/TokensView.vue";
 import GuideView from "./components/GuideView.vue";
+import PublicGalleryView from "./components/PublicGalleryView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import ImageModal from "./components/ImageModal.vue";
 import PasswordModal from "./components/PasswordModal.vue";
@@ -49,6 +51,13 @@ const serverSettings = ref({
   dedupe_mode: "off",
   hotlink_allowlist: "",
   custom_copy_template: "![{alt}]({url})",
+  public_gallery_enabled: false,
+  public_gallery_scope: "albums",
+  public_gallery_title: "PicDock 画廊",
+  public_gallery_subtitle: "精选公开图片与相册",
+  active_public_theme: "default",
+  public_custom_head: "",
+  public_custom_body: "",
 });
 
 const galleryReloadKey = ref(0);
@@ -104,6 +113,7 @@ const sectionTitles = {
   storages: "存储空间",
   tokens: "上传凭证",
   guide: "接入指南",
+  public: "公开画廊",
   settings: "系统设置",
 };
 
@@ -441,6 +451,15 @@ onUnmounted(() => {
         <button
           type="button"
           class="nav-item"
+          :class="{ active: section === 'public' }"
+          @click="navigate('public')"
+        >
+          <Globe :size="17" /><span>公开画廊</span>
+          <span v-if="serverSettings.public_gallery_enabled" class="nav-badge">已开</span>
+        </button>
+        <button
+          type="button"
+          class="nav-item"
           :class="{ active: section === 'settings' }"
           @click="navigate('settings')"
         >
@@ -544,6 +563,14 @@ onUnmounted(() => {
           <button
             type="button"
             class="topbar-nav-item"
+            :class="{ active: section === 'public' }"
+            @click="navigate('public')"
+          >
+            <Globe :size="15" /><span>画廊</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
             :class="{ active: section === 'settings' }"
             @click="navigate('settings')"
           >
@@ -637,6 +664,15 @@ onUnmounted(() => {
           :public-url="sessionInfo.public_url"
           :storages="storages"
           @navigate="navigate"
+          @notify="notify"
+        />
+
+        <PublicGalleryView
+          v-else-if="section === 'public'"
+          :server-settings="serverSettings"
+          :albums="albums"
+          @settings-updated="(val) => (serverSettings = val)"
+          @ask="ask"
           @notify="notify"
         />
 

@@ -1,0 +1,58 @@
+{
+  "name": "PicDock 默认画廊",
+  "short": "default",
+  "description": "内置零依赖响应式公开画廊 SPA 主题（支持瀑布流/网格、相册筛选、搜索与灯箱预览）",
+  "version": "1.0.0",
+  "author": "PicDock",
+  "url": "https://github.com/wm1634208243/PicDock",
+  "configuration": {
+    "type": "managed",
+    "name": "默认画廊设置",
+    "data": [
+      {
+        "key": "layout",
+        "name": "默认排版",
+        "type": "select",
+        "options": "grid,masonry",
+        "default": "grid",
+        "help": "访客打开画廊时使用的默认图片排布方式"
+      },
+      {
+        "key": "columns",
+        "name": "桌面端列数",
+        "type": "select",
+        "options": "2,3,4,5",
+        "default": "4",
+        "help": "宽屏下每行展示的图片列数"
+      },
+      {
+        "key": "show_meta",
+        "name": "显示图片信息",
+        "type": "switch",
+        "default": true,
+        "help": "在卡片下方显示文件名与分辨率"
+      },
+      {
+        "key": "accent",
+        "name": "主题强调色",
+        "type": "color",
+        "default": "#2563eb",
+        "help": "按钮、选中相册与链接的高亮色"
+      },
+      {
+        "key": "hero_title",
+        "name": "自定义顶部标题",
+        "type": "string",
+        "default": "",
+        "help": "留空则使用「公开画廊」设置中的站点标题"
+      },
+      {
+        "key": "footer_note",
+        "name": "页脚文案",
+        "type": "textbox",
+        "default": "Powered by PicDock",
+        "help": "展示在公开画廊底部的版权或说明文字"
+      }
+    ]
+  }
+}

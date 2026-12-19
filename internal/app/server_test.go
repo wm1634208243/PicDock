@@ -635,3 +635,96 @@ func TestGitHubThemeURLValidation(t *testing.T) {
 	}
 }
 
+func TestSPAThemeZipAndManifestValidation(t *testing.T) {
+	manifestBytes, _ := json.Marshal(spaThemeManifest{
+		Name:        "Waterfall Pro",
+		Short:       "waterfall-pro",
+		Description: "Komari-style SPA theme",
+		Version:     "1.2.0",
+		Author:      "tester",
+		Configuration: spaThemeConfiguration{
+			Type: "managed",
+			Name: "主题选项",
+			Data: []spaThemeConfigItem{
+				{Key: "columns", Name: "列数", Type: "select", Options: "2,3,4", Default: "4"},
+			},
+		},
+	})
+	rawZip := makeTestZip(t, map[string]string{
+		"waterfall-pro-v1.2.0/picdock-spa-theme.json": string(manifestBytes),
+		"waterfall-pro-v1.2.0/preview.png":            "png",
+		"waterfall-pro-v1.2.0/dist/index.html":        "<!doctype html><html><head><title>Theme</title></head><body><div id='app'></div></body></html>",
+		"waterfall-pro-v1.2.0/dist/assets/index.js":   "console.log('ok')",
+	})
+	pack, err := parseSPAThemeZip(rawZip)
+	if err != nil {
+		t.Fatalf("expected valid SPA theme zip, got %v", err)
+	}
+	if pack.manifest.Short != "waterfall-pro" || pack.manifest.Preview != "preview.png" {
+		t.Fatalf("unexpected manifest: %+v", pack.manifest)
+	}
+	if _, ok := pack.files["dist/assets/index.js"]; !ok {
+		t.Fatal("expected stripped dist/assets/index.js")
+	}
+
+	// Reject reserved short "default".
+	badDefault, _ := json.Marshal(spaThemeManifest{Name: "Bad", Short: "default"})
+	if _, err := parseSPAThemeZip(makeTestZip(t, map[string]string{
+		"picdock-spa-theme.json": string(badDefault),
+		"dist/index.html":        "<html></html>",
+	})); err == nil {
+		t.Fatal("expected reserved default short to be rejected")
+	}
+
+	// Reject missing dist/index.html.
+	if _, err := parseSPAThemeZip(makeTestZip(t, map[string]string{
+		"picdock-spa-theme.json": string(manifestBytes),
+	})); err == nil {
+		t.Fatal("expected missing dist/index.html to be rejected")
+	}
+
+	// Reject disallowed server-side extension (.php).
+	if _, err := parseSPAThemeZip(makeTestZip(t, map[string]string{
+		"picdock-spa-theme.json": string(manifestBytes),
+		"dist/index.html":        "<html></html>",
+		"dist/shell.php":         "<?php echo 1;",
+	})); err == nil {
+		t.Fatal("expected .php file to be rejected")
+	}
+
+	// Reject unsafe redirect target.
+	badRedirect := spaThemeManifest{
+		Name:          "Evil",
+		Short:         "evil-redir",
+		Configuration: spaThemeConfiguration{Type: "redirect", Data: "https://evil.example/"},
+	}
+	if err := validateSPAManifest(&badRedirect, false); err == nil {
+		t.Fatal("expected external redirect target to be rejected")
+	}
+}
+
+func TestPublicSPAInjection(t *testing.T) {
+	html := `<!doctype html><html><head><title>Old Title</title></head><body><div id="app"></div></body></html>`
+	out := injectPublicSPAHTML(html, serverSettings{
+		PublicGalleryTitle:    `我的 <画廊>`,
+		PublicGallerySubtitle: "sub</script><script>alert(1)</script>",
+		PublicGalleryScope:    "albums",
+		ActivePublicTheme:     "default",
+		PublicCustomHead:      `<meta name="x-test" content="1">`,
+		PublicCustomBody:      `<!-- footer -->`,
+	}, map[string]any{"columns": "4"})
+	if !strings.Contains(out, "<title>我的 &lt;画廊&gt;</title>") {
+		t.Fatalf("expected escaped title, got %s", out)
+	}
+	if strings.Contains(out, `sub</script>`) {
+		t.Fatalf("expected </script> to be escaped in JSON payload, got %s", out)
+	}
+	if !strings.Contains(out, `window.__PICDOCK_THEME_CONFIG__={"columns":"4"}`) {
+		t.Fatalf("expected theme config injected, got %s", out)
+	}
+	if !strings.Contains(out, `<meta name="x-test" content="1">`) || !strings.Contains(out, `<!-- footer -->`) {
+		t.Fatalf("expected custom head/body injected, got %s", out)
+	}
+}
+
+
