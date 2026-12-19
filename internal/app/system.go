@@ -267,9 +267,12 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 				_ = json.Unmarshal(raw, &p)
 				skins = append(skins, map[string]any{
 					"id": id, "name": name, "description": desc, "mode": mode,
+					"author": p.Author, "version": p.Version, "preview": p.Preview,
+					"layout": p.Layout, "density": p.Density, "font": p.Font, "surface_style": p.SurfaceStyle,
 					"variables": p.Variables, "wallpaper": p.Wallpaper,
 					"wallpaper_blur": p.WallpaperBlur, "wallpaper_opacity": p.WallpaperOpacity,
-					"custom_css": p.CustomCSS, "created_at": created, "updated_at": updated,
+					"custom_css": p.CustomCSS, "config_schema": p.ConfigSchema, "config_values": p.ConfigValues,
+					"created_at": created, "updated_at": updated,
 				})
 			}
 		}

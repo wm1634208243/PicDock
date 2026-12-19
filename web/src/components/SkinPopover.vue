@@ -157,6 +157,26 @@ onUnmounted(() => {
 
       <div class="skin-popover-section">
         <div class="skin-popover-row">
+          <span class="skin-popover-label">导航布局</span>
+          <div class="segmented" role="group" aria-label="快捷导航布局">
+            <button
+              type="button"
+              :class="{ active: prefs.layout === 'sidebar' }"
+              @click="setPref('layout', 'sidebar')"
+            >
+              侧栏
+            </button>
+            <button
+              type="button"
+              :class="{ active: prefs.layout === 'topbar' }"
+              @click="setPref('layout', 'topbar')"
+            >
+              顶栏
+            </button>
+          </div>
+        </div>
+
+        <div class="skin-popover-row">
           <span class="skin-popover-label">图库视图</span>
           <div class="segmented" role="group" aria-label="快捷视图切换">
             <button

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -529,3 +530,108 @@ func TestCustomSkinLifecycle(t *testing.T) {
 		t.Fatalf("expected 0 skins after delete, got %d", len(listAfter))
 	}
 }
+
+func makeTestZip(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestThemeZipParsingAndSecurity(t *testing.T) {
+	// Valid zip wrapped in a single top-level directory (GitHub release style).
+	minVal := float64(0)
+	maxVal := float64(24)
+	manifest, _ := json.Marshal(themeManifest{
+		Schema:       "picdock-theme/v2",
+		Short:        "komari-glass",
+		Name:         "毛玻璃顶栏",
+		Description:  "测试主题包",
+		Author:       "tester",
+		Version:      "1.0.0",
+		Mode:         "light",
+		Layout:       "topbar",
+		Density:      "spacious",
+		Font:         "serif",
+		SurfaceStyle: "glass",
+		Wallpaper:    "wallpaper.png",
+		Variables:    map[string]string{"--accent": "#6366f1"},
+		ConfigSchema: []skinConfigField{
+			{Key: "radius", Label: "圆角", Type: "range", CSSVar: "--radius", Unit: "px", Min: &minVal, Max: &maxVal, Default: 12},
+		},
+		ConfigValues: map[string]any{"radius": 99},
+	})
+	rawZip := makeTestZip(t, map[string]string{
+		"komari-glass-1.0.0/picdock-theme.json": string(manifest),
+		"komari-glass-1.0.0/theme.css":          ".brand { letter-spacing: 0.01em; }",
+		"komari-glass-1.0.0/preview.png":        "pngdata",
+		"komari-glass-1.0.0/wallpaper.png":      "wpdata",
+	})
+	pack, err := parseThemeZipBytes(rawZip)
+	if err != nil {
+		t.Fatalf("expected valid theme zip, got error: %v", err)
+	}
+	if pack.id != "komari-glass" || pack.payload.Layout != "topbar" || pack.payload.SurfaceStyle != "glass" {
+		t.Fatalf("unexpected parsed pack metadata: %+v", pack.payload)
+	}
+	if pack.payload.Preview != "/theme-assets/komari-glass/preview.png" {
+		t.Fatalf("expected auto-detected preview URL, got %s", pack.payload.Preview)
+	}
+	if pack.payload.Wallpaper != "/theme-assets/komari-glass/wallpaper.png" {
+		t.Fatalf("expected rewritten wallpaper URL, got %s", pack.payload.Wallpaper)
+	}
+	if pack.payload.ConfigValues["radius"] != float64(24) {
+		t.Fatalf("expected config range value clamped to 24, got %v", pack.payload.ConfigValues["radius"])
+	}
+
+	// Reject zip-slip traversal.
+	if _, err := parseThemeZipBytes(makeTestZip(t, map[string]string{
+		"../evil.css": "body{}",
+	})); err == nil {
+		t.Fatal("expected zip-slip path to be rejected")
+	}
+
+	// Reject JavaScript files inside theme archives.
+	if _, err := parseThemeZipBytes(makeTestZip(t, map[string]string{
+		"picdock-theme.json": string(manifest),
+		"inject.js":          "alert(1)",
+	})); err == nil {
+		t.Fatal("expected .js file inside theme zip to be rejected")
+	}
+
+	// Reject unsafe CSS inside theme.css.
+	if _, err := parseThemeZipBytes(makeTestZip(t, map[string]string{
+		"picdock-theme.json": string(manifest),
+		"theme.css":          "@import url('https://evil.example/x.css');",
+	})); err == nil {
+		t.Fatal("expected unsafe CSS inside theme zip to be rejected")
+	}
+}
+
+func TestGitHubThemeURLValidation(t *testing.T) {
+	if _, err := validateGitHubDownloadURL("https://raw.githubusercontent.com/user/repo/main/theme.json"); err != nil {
+		t.Fatalf("expected raw GitHub URL allowed, got %v", err)
+	}
+	if _, err := validateGitHubDownloadURL("https://github.com/user/repo/releases/download/v1/theme.zip"); err != nil {
+		t.Fatalf("expected github.com release URL allowed, got %v", err)
+	}
+	if _, err := validateGitHubDownloadURL("http://raw.githubusercontent.com/user/repo/main/theme.json"); err == nil {
+		t.Fatal("expected non-HTTPS URL to be rejected")
+	}
+	if _, err := validateGitHubDownloadURL("https://169.254.169.254/latest/meta-data/"); err == nil {
+		t.Fatal("expected non-GitHub SSRF host to be rejected")
+	}
+}
+

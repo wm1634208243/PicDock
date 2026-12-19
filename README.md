@@ -12,7 +12,7 @@
 - **回收站**：删除先移入回收站（对外直链立即返回 404，后台缩略图私密缓存），可自定义自动清空周期（永不 / 1–365 天），支持恢复、批量彻底删除与清空回收站（从存储物理删除文件）。
 - **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
 - **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；附带 PicGo 桌面端与 Core 本地插件。
-- **5 套原创皮肤 + 自定义皮肤包插件**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、视图、缩放和填充方式。支持**可视化调色 / 背景壁纸（支持图库选图、模糊度与遮罩）/ 安全自定义 CSS**，以及导入/导出 `.picdock-skin.json` 皮肤包（保存在 PostgreSQL，多设备同步）。
+- **5 套原创皮肤 + Komari 风格主题包系统**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**可视化主题工坊**（导航布局、字体风格、界面密度、扁平/描边/阴影/毛玻璃质感、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 主题包上传与导出**（支持 `picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，绝不执行第三方 JS。
 - **安全与部署**：PostgreSQL 元数据、AES-256-GCM 加密存储凭证、SHA-256 摘要保存上传凭证、兼容反向代理的登录限流；Docker Compose 部署并支持可选 GHCR 预构建镜像。
 
 当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP，默认单文件上限 20 MB，可配置为 1–512 MB。上传时校验图片格式与尺寸，上限为一亿像素。
@@ -221,9 +221,13 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/tokens/create`     | `{"name":"PicGo","storage_id":"","expires_days":0}` | 创建上传凭证（仅返回一次明文）                     |
 | `/api/tokens/revoke`     | `{"id":"..."}`                                      | 撤销上传凭证                                       |
 | `/api/settings`          | `{"trash_retention_days":30,"dedupe_mode":"off","hotlink_allowlist":"","custom_copy_template":"..."}` | 读取或更新服务端策略 |
-| `/api/skins/list`        | `{}`                                                | 查询已安装的自定义皮肤 / 皮肤包列表                |
-| `/api/skins/save`        | `{"id":"","name":"海盐蓝","mode":"light","variables":{...},"wallpaper":"","custom_css":""}` | 创建或更新自定义皮肤 / 安装 JSON 皮肤包 |
-| `/api/skins/delete`      | `{"id":"..."}`                                      | 删除自定义皮肤                                     |
+| `/api/skins/list`        | `{}`                                                | 查询已安装的自定义主题 / 主题包列表                |
+| `/api/skins/save`        | `{"id":"","name":"极光毛玻璃","layout":"topbar","surface_style":"glass",...}` | 创建或更新自定义主题 / 保存主题选项 |
+| `/api/skins/upload`      | `multipart/form-data`（`file`）                    | 上传并校验 `.zip` 或 `.json` 主题包（上限 12 MB）  |
+| `/api/skins/install-url` | `{"url":"https://raw.githubusercontent.com/..."}`   | 从 GitHub HTTPS 地址远程下载并安装主题包           |
+| `/api/skins/export`      | GET `?id=<id>`                                      | 将指定主题打包导出为 `.picdock-theme.zip`          |
+| `/api/skins/delete`      | `{"id":"..."}`                                      | 删除自定义主题及 `.themes/<id>` 资源目录           |
+| `/theme-assets/{id}/{path}` | GET（公开）                                      | 访问已安装主题包的预览图、壁纸与 `.woff2` 字体资源 |
 | `/api/system/info`       | `{}`                                                | 返回版本、空间占用、磁盘剩余及上次清理时间         |
 | `/api/system/export`     | GET                                                 | 下载 JSON 元数据备份（不含存储密钥和凭证哈希）     |
 

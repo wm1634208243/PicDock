@@ -381,4 +381,71 @@ describe("PicDock admin UI", () => {
     expect(window.localStorage.getItem("picdock-theme")).toBe("my-pack");
     wrapper.unmount();
   });
+
+  test("applies layout, font, density, surface_style, and config_schema options for Komari-style themes", async () => {
+    const installed = [
+      {
+        id: "aurora-glass",
+        name: "极光毛玻璃",
+        description: "Komari 风格主题",
+        author: "Tester",
+        version: "2.0.0",
+        mode: "light",
+        layout: "topbar",
+        density: "spacious",
+        font: "serif",
+        surface_style: "glass",
+        variables: { "--bg": "#f1f5f9", "--accent": "#6366f1" },
+        config_schema: [
+          {
+            key: "card_radius",
+            label: "卡片圆角",
+            type: "range",
+            css_var: "--radius",
+            unit: "px",
+            min: 0,
+            max: 24,
+            default: 16,
+          },
+        ],
+        config_values: { card_radius: 16 },
+        has_assets: true,
+      },
+    ];
+    mockApi(signedInHandlers({ "skins/list": () => success(installed) }));
+    const wrapper = await mountApp();
+
+    // Built-in quick layout toggle inside top-right SkinPopover.
+    await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
+    const popover = wrapper.get("[aria-label='皮肤与外观']");
+    await popover.findAll("[aria-label='快捷导航布局'] button")[1].trigger("click");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+    expect(window.localStorage.getItem("picdock-layout")).toBe("topbar");
+
+    // Navigate to Settings and verify rich theme card + config button.
+    await navButton(wrapper, "系统设置").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("极光毛玻璃");
+    expect(wrapper.text()).toContain("v2.0.0");
+    expect(wrapper.text()).toContain("Tester");
+    expect(wrapper.text()).toContain("毛玻璃");
+
+    // Enable the theme and check all structured data-* attributes.
+    const enableBtn = wrapper
+      .findAll(".theme-pack-card button")
+      .find((b) => b.text().trim() === "启用");
+    await enableBtn.trigger("click");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+    expect(document.documentElement.getAttribute("data-density")).toBe("spacious");
+    expect(document.documentElement.getAttribute("data-font")).toBe("serif");
+    expect(document.documentElement.getAttribute("data-surface")).toBe("glass");
+    expect(document.documentElement.getAttribute("data-cfg-card_radius")).toBe("16");
+
+    // Open dynamic config tab.
+    await wrapper.get("button[aria-label='配置主题 极光毛玻璃']").trigger("click");
+    const studio = wrapper.get("[aria-label='自定义皮肤工坊']");
+    expect(studio.text()).toContain("主题选项");
+    expect(studio.text()).toContain("卡片圆角");
+    wrapper.unmount();
+  });
 });

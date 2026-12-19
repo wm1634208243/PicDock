@@ -483,8 +483,74 @@ onUnmounted(() => {
           >
             <Menu :size="19" />
           </button>
+          <a href="#" class="topbar-brand" @click.prevent="navigate('images')">
+            <BrandIcon :size="20" />
+            <span>PicDock</span>
+          </a>
           <span class="topbar-title">{{ sectionTitles[section] }}</span>
         </div>
+
+        <nav class="topbar-nav" aria-label="顶部主导航">
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'images' }"
+            @click="navigate('images')"
+          >
+            <Images :size="15" /><span>图片库</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'albums' }"
+            @click="navigate('albums')"
+          >
+            <Folder :size="15" /><span>相册</span>
+            <span v-if="albums.length" class="nav-badge">{{ albums.length }}</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'trash' }"
+            @click="navigate('trash')"
+          >
+            <Trash2 :size="15" /><span>回收站</span>
+            <span v-if="trashCount > 0" class="nav-badge">{{ trashCount }}</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'storages' }"
+            @click="navigate('storages')"
+          >
+            <HardDrive :size="15" /><span>存储</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'tokens' }"
+            @click="navigate('tokens')"
+          >
+            <KeyRound :size="15" /><span>凭证</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'guide' }"
+            @click="navigate('guide')"
+          >
+            <BookOpen :size="15" /><span>指南</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'settings' }"
+            @click="navigate('settings')"
+          >
+            <Settings :size="15" /><span>设置</span>
+          </button>
+        </nav>
+
         <div class="topbar-right">
           <SkinPopover
             v-model:open="showSkinPopover"
@@ -498,6 +564,15 @@ onUnmounted(() => {
             @click="navigate('settings')"
           >
             <Settings :size="17" />
+          </button>
+          <button
+            type="button"
+            class="btn-icon danger topbar-logout"
+            aria-label="退出登录"
+            title="退出登录"
+            @click="logout"
+          >
+            <LogOut :size="16" />
           </button>
         </div>
       </header>

@@ -4,9 +4,11 @@ import {
   Download,
   KeyRound,
   LoaderCircle,
+  Package,
   Pencil,
   Plus,
   Save,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from "@lucide/vue";
@@ -15,6 +17,8 @@ import {
   customSkins,
   downloadSkinTemplate,
   exportSkinJson,
+  exportSkinZipUrl,
+  LAYOUT_OPTIONS,
   prefs,
   setPref,
   skinSwatches,
@@ -128,77 +132,155 @@ async function saveServerSettings() {
       <div class="field" style="padding-top: 12px; border-top: 1px solid var(--border)">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px">
           <div class="setting-info">
-            <strong>自定义皮肤与皮肤包（插件）</strong>
-            <span>支持可视化调色、上传背景壁纸，或导入/导出 <code>.picdock-skin.json</code> 皮肤包（保存在数据库，多设备同步）。</span>
+            <strong>自定义主题与主题包（Komari 风格）</strong>
+            <span>支持可视化调整布局/字体/密度/毛玻璃质感、上传 <code>.zip</code> 主题包（含清单、CSS、预览图、壁纸与字体）或从 GitHub 远程安装，保存在数据库并多设备同步。</span>
           </div>
           <div class="toolbar-group">
             <button type="button" class="btn btn-primary btn-sm" @click="$emit('open-studio', null, 'studio')">
-              <Plus :size="14" />新建皮肤
+              <Plus :size="14" />新建主题
             </button>
             <button type="button" class="btn btn-secondary btn-sm" @click="$emit('open-studio', null, 'import')">
-              <Upload :size="14" />导入皮肤包
+              <Upload :size="14" />安装主题包
             </button>
             <button type="button" class="btn btn-ghost btn-sm" @click="downloadSkinTemplate">
-              <Download :size="14" />开发模板
+              <Download :size="14" />v2 清单模板
             </button>
           </div>
         </div>
-        <div v-if="customSkins.length" class="skin-grid" style="margin-top: 10px">
-          <div
+        <div v-if="customSkins.length" class="theme-pack-grid" style="margin-top: 10px">
+          <article
             v-for="skin in customSkins"
             :key="skin.id"
-            class="skin-card"
+            class="theme-pack-card"
             :class="{ active: prefs.theme === skin.id }"
           >
-            <div class="skin-swatches" aria-hidden="true">
-              <span v-for="(color, idx) in skinSwatches(skin)" :key="idx" :style="{ background: color }"></span>
+            <div class="theme-pack-preview">
+              <img v-if="skin.preview" :src="skin.preview" :alt="skin.name + ' 预览'" />
+              <div
+                v-else
+                class="theme-pack-mockup"
+                :class="{ 'is-topbar': skin.layout === 'topbar' }"
+                :style="{ background: skinSwatches(skin)[0] }"
+              >
+                <div
+                  class="theme-pack-mockup-nav"
+                  :style="{ background: skinSwatches(skin)[3] }"
+                ></div>
+                <div
+                  class="theme-pack-mockup-body"
+                  :style="{ background: skinSwatches(skin)[1] }"
+                >
+                  <div
+                    class="theme-pack-mockup-bar"
+                    :style="{ background: skinSwatches(skin)[2] }"
+                  ></div>
+                  <div class="theme-pack-mockup-chips">
+                    <span :style="{ background: skinSwatches(skin)[2] }"></span>
+                    <span :style="{ background: skinSwatches(skin)[2] }"></span>
+                    <span :style="{ background: skinSwatches(skin)[2] }"></span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <strong>{{ skin.name }}</strong>
-            <small>{{ skin.description || (skin.mode === 'dark' ? '深色自定义皮肤' : '浅色自定义皮肤') }}</small>
-            <div style="display: flex; gap: 6px; margin-top: auto; padding-top: 6px; align-items: center">
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                @click="setPref('theme', skin.id)"
-              >
-                {{ prefs.theme === skin.id ? "使用中" : "启用" }}
-              </button>
-              <button
-                type="button"
-                class="btn-icon"
-                style="width: 26px; height: 26px"
-                :aria-label="'编辑皮肤 ' + skin.name"
-                title="编辑"
-                @click="$emit('open-studio', skin, 'studio')"
-              >
-                <Pencil :size="13" />
-              </button>
-              <button
-                type="button"
-                class="btn-icon"
-                style="width: 26px; height: 26px"
-                :aria-label="'导出皮肤 ' + skin.name"
-                title="导出皮肤包 JSON"
-                @click="exportSkinJson(skin)"
-              >
-                <Download :size="13" />
-              </button>
-              <button
-                type="button"
-                class="btn-icon danger"
-                style="width: 26px; height: 26px; margin-left: auto"
-                :aria-label="'删除皮肤 ' + skin.name"
-                title="删除"
-                @click="$emit('delete-skin', skin)"
-              >
-                <Trash2 :size="13" />
-              </button>
+            <div class="theme-pack-body">
+              <div class="theme-pack-title-row">
+                <strong>{{ skin.name }}</strong>
+                <span v-if="skin.version" class="badge mono">v{{ skin.version }}</span>
+              </div>
+              <small class="muted" style="font-size: 11.5px; line-height: 1.35">
+                {{ skin.description || (skin.mode === 'dark' ? '深色自定义主题' : '浅色自定义主题') }}
+              </small>
+              <div class="theme-pack-meta">
+                <span v-if="skin.author">{{ skin.author }}</span>
+                <span class="badge">{{ skin.layout === 'topbar' ? '顶栏' : '侧栏' }}</span>
+                <span v-if="skin.surface_style === 'glass'" class="badge badge-accent">毛玻璃</span>
+                <span v-if="skin.font && skin.font !== 'sans'" class="badge">{{ skin.font === 'serif' ? '衬线' : '等宽' }}</span>
+                <span v-if="skin.has_assets" class="badge">资源包</span>
+              </div>
+              <div class="theme-pack-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  @click="setPref('theme', skin.id)"
+                >
+                  {{ prefs.theme === skin.id ? "使用中" : "启用" }}
+                </button>
+                <button
+                  v-if="skin.config_schema && skin.config_schema.length"
+                  type="button"
+                  class="btn-icon"
+                  style="width: 26px; height: 26px"
+                  :aria-label="'配置主题 ' + skin.name"
+                  title="主题选项"
+                  @click="$emit('open-studio', skin, 'config')"
+                >
+                  <SlidersHorizontal :size="13" />
+                </button>
+                <button
+                  type="button"
+                  class="btn-icon"
+                  style="width: 26px; height: 26px"
+                  :aria-label="'编辑皮肤 ' + skin.name"
+                  title="编辑"
+                  @click="$emit('open-studio', skin, 'studio')"
+                >
+                  <Pencil :size="13" />
+                </button>
+                <a
+                  class="btn-icon"
+                  style="width: 26px; height: 26px"
+                  :href="exportSkinZipUrl(skin.id)"
+                  :download="skin.id + '.picdock-theme.zip'"
+                  :aria-label="'导出主题包 ' + skin.name"
+                  title="导出 .zip 主题包"
+                >
+                  <Package :size="13" />
+                </a>
+                <button
+                  type="button"
+                  class="btn-icon"
+                  style="width: 26px; height: 26px"
+                  :aria-label="'导出皮肤 ' + skin.name"
+                  title="导出 JSON 清单"
+                  @click="exportSkinJson(skin)"
+                >
+                  <Download :size="13" />
+                </button>
+                <button
+                  type="button"
+                  class="btn-icon danger"
+                  style="width: 26px; height: 26px; margin-left: auto"
+                  :aria-label="'删除皮肤 ' + skin.name"
+                  title="删除"
+                  @click="$emit('delete-skin', skin)"
+                >
+                  <Trash2 :size="13" />
+                </button>
+              </div>
             </div>
-          </div>
+          </article>
         </div>
         <p v-else class="field-help" style="margin-top: 4px">
-          尚未创建或导入自定义皮肤。点击上方「新建皮肤」可实时调色，或「导入皮肤包」安装 JSON 皮肤。
+          尚未创建或安装自定义主题。点击上方「新建主题」可实时调整布局/字体/质感/配色，或「安装主题包」上传 <code>.zip</code> / <code>.json</code>。
         </p>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <strong>内置皮肤导航布局</strong>
+          <span>切换左侧边栏或 Komari 风格的顶部横栏（仅对内置皮肤生效，自定义主题使用自身布局设置）。</span>
+        </div>
+        <div class="segmented" role="group" aria-label="导航布局设置">
+          <button
+            v-for="opt in LAYOUT_OPTIONS"
+            :key="opt.id"
+            type="button"
+            :class="{ active: prefs.layout === opt.id }"
+            @click="setPref('layout', opt.id)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
       </div>
 
       <div class="setting-row">

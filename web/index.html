@@ -30,6 +30,10 @@
           }
           if (allowed[resolved]) {
             document.documentElement.setAttribute("data-theme", resolved);
+            var layout = localStorage.getItem("picdock-layout");
+            if (layout === "topbar" || layout === "sidebar") {
+              document.documentElement.setAttribute("data-layout", layout);
+            }
             var meta = document.querySelector('meta[name="theme-color"]');
             if (meta) meta.setAttribute("content", allowed[resolved]);
           } else {
@@ -38,8 +42,13 @@
               var skin = JSON.parse(cachedRaw);
               if (skin && skin.id === mode) {
                 var baseMode = skin.mode === "dark" ? "dark" : "soft";
-                document.documentElement.setAttribute("data-theme", baseMode);
-                document.documentElement.setAttribute("data-skin-custom", skin.id);
+                var root = document.documentElement;
+                root.setAttribute("data-theme", baseMode);
+                root.setAttribute("data-skin-custom", skin.id);
+                if (skin.layout) root.setAttribute("data-layout", skin.layout);
+                if (skin.density) root.setAttribute("data-density", skin.density);
+                if (skin.font) root.setAttribute("data-font", skin.font);
+                if (skin.surface_style) root.setAttribute("data-surface", skin.surface_style);
                 if (skin.variables && skin.variables["--bg"]) {
                   var m = document.querySelector('meta[name="theme-color"]');
                   if (m) m.setAttribute("content", skin.variables["--bg"]);

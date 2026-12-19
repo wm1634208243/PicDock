@@ -7,6 +7,7 @@ const STYLE_ELEMENT_ID = "picdock-custom-skin-style";
 
 const KEYS = {
   theme: THEME_KEY,
+  layout: "picdock-layout",
   viewMode: "picdock-view-mode",
   gridSize: "picdock-grid-size",
   gridFit: "picdock-grid-fit",
@@ -17,6 +18,30 @@ const KEYS = {
 };
 
 export const SKIN_IDS = ["magazine", "soft", "dark", "dense", "photo"];
+
+export const LAYOUT_OPTIONS = [
+  { id: "sidebar", label: "左侧边栏" },
+  { id: "topbar", label: "顶部横栏" },
+];
+
+export const DENSITY_OPTIONS = [
+  { id: "compact", label: "紧凑" },
+  { id: "normal", label: "标准" },
+  { id: "spacious", label: "宽松" },
+];
+
+export const FONT_OPTIONS = [
+  { id: "sans", label: "无衬线" },
+  { id: "serif", label: "衬线体" },
+  { id: "mono", label: "等宽体" },
+];
+
+export const SURFACE_OPTIONS = [
+  { id: "border", label: "描边" },
+  { id: "flat", label: "扁平" },
+  { id: "shadow", label: "阴影" },
+  { id: "glass", label: "毛玻璃" },
+];
 
 export const THEME_OPTIONS = [
   {
@@ -61,6 +86,10 @@ export const SKIN_PRESETS = [
   {
     name: "海盐蓝",
     mode: "light",
+    layout: "sidebar",
+    density: "normal",
+    font: "sans",
+    surface_style: "shadow",
     description: "清爽通透的蓝白工作空间",
     variables: {
       "--bg": "#eff6ff",
@@ -90,6 +119,10 @@ export const SKIN_PRESETS = [
   {
     name: "森林绿",
     mode: "light",
+    layout: "sidebar",
+    density: "normal",
+    font: "serif",
+    surface_style: "border",
     description: "护眼苔藓绿与米白纸面",
     variables: {
       "--bg": "#f2f6f2",
@@ -117,30 +150,34 @@ export const SKIN_PRESETS = [
     },
   },
   {
-    name: "樱花粉",
+    name: "顶栏毛玻璃",
     mode: "light",
-    description: "温暖粉调与干净卡片层次",
+    layout: "topbar",
+    density: "spacious",
+    font: "sans",
+    surface_style: "glass",
+    description: "顶部导航 + 轻透毛玻璃卡片（Komari 风）",
     variables: {
-      "--bg": "#fdf2f6",
-      "--bg-subtle": "#fae4ec",
+      "--bg": "#f1f5f9",
+      "--bg-subtle": "#e2e8f0",
       "--surface": "#ffffff",
-      "--surface-hover": "#fff7fa",
-      "--ink": "#3b1d2c",
-      "--muted": "#8a5a70",
-      "--border": "#f2d0de",
-      "--border-strong": "#e5b0c6",
-      "--accent": "#db2777",
-      "--accent-hover": "#be185d",
+      "--surface-hover": "#f8fafc",
+      "--ink": "#0f172a",
+      "--muted": "#64748b",
+      "--border": "#cbd5e1",
+      "--border-strong": "#94a3b8",
+      "--accent": "#6366f1",
+      "--accent-hover": "#4f46e5",
       "--accent-ink": "#ffffff",
-      "--accent-soft": "#fce7f3",
-      "--sidebar-bg": "#fff9fb",
-      "--sidebar-ink": "#3b1d2c",
-      "--sidebar-muted": "#8a5a70",
-      "--sidebar-hover": "#fce7f3",
-      "--sidebar-border": "#f2d0de",
-      "--sidebar-active": "#db2777",
+      "--accent-soft": "#eef2ff",
+      "--sidebar-bg": "#ffffff",
+      "--sidebar-ink": "#0f172a",
+      "--sidebar-muted": "#64748b",
+      "--sidebar-hover": "#eef2ff",
+      "--sidebar-border": "#cbd5e1",
+      "--sidebar-active": "#6366f1",
       "--sidebar-active-ink": "#ffffff",
-      "--radius-sm": "10px",
+      "--radius-sm": "8px",
       "--radius": "14px",
       "--radius-lg": "20px",
     },
@@ -148,7 +185,11 @@ export const SKIN_PRESETS = [
   {
     name: "赛博青",
     mode: "dark",
-    description: "深蓝夜幕与青色霓虹高光",
+    layout: "topbar",
+    density: "compact",
+    font: "mono",
+    surface_style: "border",
+    description: "深蓝夜幕、等宽字体与青色霓虹高光",
     variables: {
       "--bg": "#080d14",
       "--bg-subtle": "#0f1724",
@@ -269,9 +310,24 @@ function ensureStyleElement() {
   return el;
 }
 
+function clearCustomConfigAttrs() {
+  const root = document.documentElement;
+  for (const attr of Array.from(root.attributes)) {
+    if (attr.name.startsWith("data-cfg-")) {
+      root.removeAttribute(attr.name);
+    }
+  }
+}
+
 function clearCustomSkinDOM() {
-  document.documentElement.removeAttribute("data-skin-custom");
-  document.documentElement.removeAttribute("data-has-wallpaper");
+  const root = document.documentElement;
+  root.removeAttribute("data-skin-custom");
+  root.removeAttribute("data-has-wallpaper");
+  root.removeAttribute("data-density");
+  root.removeAttribute("data-font");
+  root.removeAttribute("data-surface");
+  clearCustomConfigAttrs();
+  root.setAttribute("data-layout", prefs.layout === "topbar" ? "topbar" : "sidebar");
   const el = document.getElementById(STYLE_ELEMENT_ID);
   if (el) el.textContent = "";
 }
@@ -297,8 +353,14 @@ function safeWallpaperURL(raw) {
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 500) return "";
-  if (/["'\\<>()]/.test(trimmed)) return "";
-  if (trimmed.startsWith("/i/") || trimmed.startsWith("/t/")) return trimmed;
+  if (/["'\\<>()]/.test(trimmed) || trimmed.includes("..")) return "";
+  if (
+    trimmed.startsWith("/i/") ||
+    trimmed.startsWith("/t/") ||
+    trimmed.startsWith("/theme-assets/")
+  ) {
+    return trimmed;
+  }
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return "";
 }
@@ -309,7 +371,7 @@ function sanitizeCSS(raw) {
   for (const pat of ["@import", "expression(", "javascript:", "behavior:", "-moz-binding", "<", ">"]) {
     if (lower.includes(pat)) return "";
   }
-  return raw.slice(0, 16384);
+  return raw.slice(0, 65536);
 }
 
 export function renderCustomSkin(skin) {
@@ -317,9 +379,20 @@ export function renderCustomSkin(skin) {
     clearCustomSkinDOM();
     return;
   }
+  const root = document.documentElement;
   const baseMode = skin.mode === "dark" ? "dark" : "soft";
-  document.documentElement.setAttribute("data-theme", baseMode);
-  document.documentElement.setAttribute("data-skin-custom", skin.id);
+  root.setAttribute("data-theme", baseMode);
+  root.setAttribute("data-skin-custom", skin.id);
+
+  const layout = ["sidebar", "topbar"].includes(skin.layout) ? skin.layout : "sidebar";
+  const density = ["compact", "normal", "spacious"].includes(skin.density) ? skin.density : "normal";
+  const font = ["sans", "serif", "mono"].includes(skin.font) ? skin.font : "sans";
+  const surface = ["border", "flat", "shadow", "glass"].includes(skin.surface_style) ? skin.surface_style : "border";
+
+  root.setAttribute("data-layout", layout);
+  root.setAttribute("data-density", density);
+  root.setAttribute("data-font", font);
+  root.setAttribute("data-surface", surface);
 
   const lines = [];
   const vars = skin.variables || {};
@@ -329,17 +402,40 @@ export function renderCustomSkin(skin) {
     if (clean) lines.push(`  ${key}: ${clean};`);
   }
 
+  // Apply declarative config_schema values as CSS vars + data-cfg-* attributes.
+  clearCustomConfigAttrs();
+  const schema = Array.isArray(skin.config_schema) ? skin.config_schema : [];
+  const values = skin.config_values && typeof skin.config_values === "object" ? skin.config_values : {};
+  for (const field of schema) {
+    if (!field || !field.key) continue;
+    const rawVal = values[field.key] !== undefined ? values[field.key] : field.default;
+    if (rawVal === undefined || rawVal === null || rawVal === "") continue;
+    const strVal = String(rawVal);
+    if (!/[<>;{}]/.test(strVal)) {
+      root.setAttribute(`data-cfg-${field.key}`, strVal);
+    }
+    const varName =
+      field.css_var && /^--[a-z][a-z0-9-]{0,40}$/.test(field.css_var)
+        ? field.css_var
+        : `--cfg-${field.key}`;
+    const cssVal = safeTokenValue(field.type === "range" && field.unit ? `${strVal}${field.unit}` : strVal);
+    if (cssVal) lines.push(`  ${varName}: ${cssVal};`);
+  }
+
   const wp = safeWallpaperURL(skin.wallpaper);
   if (wp) {
     const blur = Math.min(24, Math.max(0, Number(skin.wallpaper_blur) || 0));
     const opacity = Math.min(95, Math.max(0, Number(skin.wallpaper_opacity) ?? 35));
-    const tint = skin.mode === "dark" ? `rgba(10,12,16,${(opacity / 100).toFixed(2)})` : `rgba(255,255,255,${(opacity / 100).toFixed(2)})`;
+    const tint =
+      skin.mode === "dark"
+        ? `rgba(10,12,16,${(opacity / 100).toFixed(2)})`
+        : `rgba(255,255,255,${(opacity / 100).toFixed(2)})`;
     lines.push(`  --skin-wallpaper-image: url("${wp}");`);
     lines.push(`  --skin-wallpaper-blur: ${blur}px;`);
     lines.push(`  --skin-wallpaper-tint: ${tint};`);
-    document.documentElement.setAttribute("data-has-wallpaper", "true");
+    root.setAttribute("data-has-wallpaper", "true");
   } else {
-    document.documentElement.removeAttribute("data-has-wallpaper");
+    root.removeAttribute("data-has-wallpaper");
   }
 
   const extra = sanitizeCSS(skin.custom_css || "");
@@ -407,16 +503,25 @@ export function skinSwatches(skin) {
 
 export function exportSkinJson(skin) {
   const payload = {
-    schema: "picdock-skin/v1",
+    schema: "picdock-theme/v2",
     id: skin.id,
     name: skin.name,
     description: skin.description || "",
+    author: skin.author || "",
+    version: skin.version || "1.0.0",
     mode: skin.mode === "dark" ? "dark" : "light",
+    layout: skin.layout || "sidebar",
+    density: skin.density || "normal",
+    font: skin.font || "sans",
+    surface_style: skin.surface_style || "border",
+    preview: skin.preview || "",
     variables: skin.variables || {},
     wallpaper: skin.wallpaper || "",
     wallpaper_blur: Number(skin.wallpaper_blur) || 0,
     wallpaper_opacity: Number(skin.wallpaper_opacity) || 0,
     custom_css: skin.custom_css || "",
+    config_schema: Array.isArray(skin.config_schema) ? skin.config_schema : [],
+    config_values: skin.config_values || {},
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: "application/json;charset=utf-8",
@@ -424,29 +529,65 @@ export function exportSkinJson(skin) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${skin.id || "custom-skin"}.picdock-skin.json`;
+  a.download = `${skin.id || "custom-theme"}.picdock-theme.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
 }
 
+export function exportSkinZipUrl(id) {
+  return `/api/skins/export?id=${encodeURIComponent(id)}`;
+}
+
 export function downloadSkinTemplate() {
   exportSkinJson({
-    id: "ocean-example",
-    name: "海盐蓝（示例）",
-    description: "自定义 PicDock 皮肤包开发模板，可自由修改变量、壁纸与 CSS",
+    id: "aurora-glass",
+    name: "极光毛玻璃（模板）",
+    description: "PicDock v2 主题清单模板，支持打包为 .zip（含 picdock-theme.json、theme.css、preview.png、wallpaper.webp）",
+    author: "YourName",
+    version: "1.0.0",
     mode: "light",
-    variables: { ...SKIN_PRESETS[0].variables },
+    layout: "topbar",
+    density: "normal",
+    font: "sans",
+    surface_style: "glass",
+    variables: { ...SKIN_PRESETS[2].variables },
     wallpaper: "",
-    wallpaper_blur: 0,
-    wallpaper_opacity: 35,
-    custom_css: "/* 可在这里添加自定义 CSS，禁止 @import / javascript: / < > */\n",
+    wallpaper_blur: 6,
+    wallpaper_opacity: 40,
+    custom_css: "/* 可在这里覆盖细节样式，禁止 @import / javascript: / < > */\n",
+    config_schema: [
+      {
+        key: "accent_override",
+        label: "主强调色",
+        type: "color",
+        css_var: "--accent",
+        default: "#6366f1",
+        help: "在主题配置面板中实时调整主题主色",
+      },
+      {
+        key: "card_radius",
+        label: "卡片圆角",
+        type: "range",
+        css_var: "--radius",
+        unit: "px",
+        min: 0,
+        max: 24,
+        step: 2,
+        default: 14,
+      },
+    ],
+    config_values: {
+      accent_override: "#6366f1",
+      card_radius: 14,
+    },
   });
 }
 
 const storedSize = Number(read(KEYS.gridSize, "220"));
 const storedQuality = Number(read(KEYS.webpQuality, "82"));
+const storedLayout = read(KEYS.layout, "sidebar");
 const storedView = read(KEYS.viewMode, "grid");
 const storedFit = read(KEYS.gridFit, "cover");
 const storedCopyMode = read(KEYS.autoCopyMode, "all");
@@ -454,6 +595,7 @@ const storedCopyFormat = read(KEYS.autoCopyFormat, "url");
 
 export const prefs = reactive({
   theme: readInitialTheme(),
+  layout: ["sidebar", "topbar"].includes(storedLayout) ? storedLayout : "sidebar",
   viewMode: ["grid", "table"].includes(storedView) ? storedView : "grid",
   gridSize:
     Number.isFinite(storedSize) && storedSize >= 140 && storedSize <= 380
@@ -481,6 +623,12 @@ export function setPref(key, value) {
   if (key === "theme") {
     write(LEGACY_THEME_KEY, value);
     applyTheme(value);
+  }
+  if (key === "layout") {
+    const isBuiltin = SKIN_IDS.includes(prefs.theme) || prefs.theme === "system";
+    if (isBuiltin) {
+      document.documentElement.setAttribute("data-layout", value === "topbar" ? "topbar" : "sidebar");
+    }
   }
 }
 
