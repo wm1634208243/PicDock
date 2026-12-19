@@ -2,8 +2,11 @@
 import { computed, reactive, ref, watch } from "vue";
 import {
   Download,
+  Eye,
   Globe,
   LoaderCircle,
+  PanelLeft,
+  PanelRight,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -33,6 +36,8 @@ const emit = defineEmits(["close", "saved", "notify"]);
 
 const tab = ref("studio");
 const saving = ref(false);
+const dockSide = ref("right");
+const collapsed = ref(false);
 const importText = ref("");
 const remoteUrl = ref("");
 const draggingZip = ref(false);
@@ -154,6 +159,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      collapsed.value = false;
       importText.value = "";
       remoteUrl.value = "";
       hydrate(props.editing);
@@ -375,29 +381,74 @@ async function installImport() {
 </script>
 
 <template>
-  <div v-if="open" class="modal-backdrop" @click.self="!saving && close()">
+  <div
+    v-if="open"
+    class="skin-drawer-layer"
+    :class="{ 'dock-left': dockSide === 'left' }"
+  >
+    <button
+      v-if="collapsed"
+      type="button"
+      class="skin-peek-pill"
+      aria-label="展开皮肤工坊"
+      @click="collapsed = false"
+    >
+      <Sparkles :size="15" />
+      <span>继续编辑主题</span>
+    </button>
+
     <section
-      class="modal modal-xl"
-      style="max-width: 780px"
+      v-else
+      class="skin-drawer"
+      :class="{ 'is-wide': tab === 'import' }"
       role="dialog"
-      aria-modal="true"
       aria-label="自定义皮肤工坊"
     >
       <div class="modal-head">
-        <h2>{{ editing ? `配置 / 编辑主题：${editing.name}` : "自定义主题与皮肤包" }}</h2>
-        <button type="button" class="btn-icon" :disabled="saving" aria-label="关闭皮肤工坊" @click="close">
-          <X :size="18" />
-        </button>
+        <h2>{{ editing ? `编辑主题：${editing.name}` : "自定义主题与皮肤包" }}</h2>
+        <div class="skin-drawer-tools">
+          <button
+            type="button"
+            class="btn-icon dock-toggle-btn"
+            style="width: 28px; height: 28px"
+            :aria-label="dockSide === 'right' ? '停靠到左侧' : '停靠到右侧'"
+            :title="dockSide === 'right' ? '停靠到左侧' : '停靠到右侧'"
+            @click="dockSide = dockSide === 'right' ? 'left' : 'right'"
+          >
+            <PanelLeft v-if="dockSide === 'right'" :size="15" />
+            <PanelRight v-else :size="15" />
+          </button>
+          <button
+            type="button"
+            class="btn-icon"
+            style="width: 28px; height: 28px"
+            aria-label="收起预览整页"
+            title="收起以查看完整页面效果"
+            @click="collapsed = true"
+          >
+            <Eye :size="15" />
+          </button>
+          <button
+            type="button"
+            class="btn-icon"
+            style="width: 28px; height: 28px"
+            :disabled="saving"
+            aria-label="关闭皮肤工坊"
+            @click="close"
+          >
+            <X :size="16" />
+          </button>
+        </div>
       </div>
 
-      <div class="modal-body" style="gap: 16px">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap">
+      <div class="modal-body">
+        <div class="skin-drawer-tabs">
           <div class="segmented" role="tablist">
             <button type="button" role="tab" :class="{ active: tab === 'studio' }" @click="tab = 'studio'">
-              <Sparkles :size="13" />可视化设计
+              <Sparkles :size="13" />设计
             </button>
             <button type="button" role="tab" :class="{ active: tab === 'import' }" @click="tab = 'import'">
-              <Upload :size="13" />安装主题包（ZIP / JSON）
+              <Upload :size="13" />导入
             </button>
             <button
               v-if="hasSchema"
@@ -410,7 +461,7 @@ async function installImport() {
             </button>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" @click="downloadSkinTemplate">
-            <Download :size="13" />下载 v2 模板
+            <Download :size="13" />模板
           </button>
         </div>
 
@@ -740,13 +791,19 @@ async function installImport() {
       </div>
 
       <div class="modal-foot">
-        <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">
-          取消（还原当前皮肤）
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          title="取消并还原当前皮肤"
+          :disabled="saving"
+          @click="close"
+        >
+          取消
         </button>
         <button
           v-if="tab === 'studio' || tab === 'config'"
           type="button"
-          class="btn btn-primary"
+          class="btn btn-primary btn-sm"
           :disabled="saving"
           @click="saveStudio"
         >
@@ -756,7 +813,7 @@ async function installImport() {
         <button
           v-else
           type="button"
-          class="btn btn-primary"
+          class="btn btn-primary btn-sm"
           :disabled="saving || !importText.trim()"
           @click="installImport"
         >

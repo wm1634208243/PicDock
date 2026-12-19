@@ -446,6 +446,15 @@ describe("PicDock admin UI", () => {
     const studio = wrapper.get("[aria-label='自定义皮肤工坊']");
     expect(studio.text()).toContain("主题选项");
     expect(studio.text()).toContain("卡片圆角");
+
+    // Non-blocking drawer supports left/right dock switching and collapse-to-peek.
+    expect(wrapper.find(".modal-backdrop").exists()).toBe(false);
+    await wrapper.get("button[aria-label='停靠到左侧']").trigger("click");
+    expect(wrapper.get(".skin-drawer-layer").classes()).toContain("dock-left");
+    await wrapper.get("button[aria-label='收起预览整页']").trigger("click");
+    expect(wrapper.find(".skin-drawer").exists()).toBe(false);
+    await wrapper.get("button[aria-label='展开皮肤工坊']").trigger("click");
+    expect(wrapper.find(".skin-drawer").exists()).toBe(true);
     wrapper.unmount();
   });
 
