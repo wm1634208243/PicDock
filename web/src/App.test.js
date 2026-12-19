@@ -77,6 +77,8 @@ async function mountApp() {
 describe("admin UI", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
+    window.localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
   });
 
   afterEach(() => {
@@ -188,6 +190,41 @@ describe("admin UI", () => {
     expect(wrapper.text()).toContain("Invalid username or password");
     expect(wrapper.text()).toContain("每一张图片，都有归处");
     expect(wrapper.text()).not.toContain("欢迎回到你的图坞。");
+    wrapper.unmount();
+  });
+
+  test("defaults to the magazine theme and persists a style switch", async () => {
+    mockApi({
+      session: () => failure(401, "unauthorized", "Please sign in"),
+    });
+    const wrapper = await mountApp();
+    expect(document.documentElement.dataset.theme).toBe("magazine");
+    expect(wrapper.get("[aria-label='界面风格']").text()).toContain("杂志风");
+    await wrapper.get("button[role='radio'][aria-checked='false']").trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("soft");
+    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("soft");
+    wrapper.unmount();
+
+    const restored = await mountApp();
+    expect(document.documentElement.dataset.theme).toBe("soft");
+    expect(restored.get("button[role='radio'][aria-checked='true']").text()).toBe(
+      "浅色产品",
+    );
+    restored.unmount();
+  });
+
+  test("keeps the chosen theme after sign-in", async () => {
+    window.localStorage.setItem("picdock-admin-theme", "soft");
+    mockApi(signedInHandlers());
+    const wrapper = await mountApp();
+    expect(document.documentElement.dataset.theme).toBe("soft");
+    const switches = wrapper.findAll("[aria-label='界面风格']");
+    expect(switches.length).toBeGreaterThan(0);
+    await wrapper
+      .get(".topbar-theme-switch button[aria-checked='false']")
+      .trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("magazine");
+    expect(window.localStorage.getItem("picdock-admin-theme")).toBe("magazine");
     wrapper.unmount();
   });
 });

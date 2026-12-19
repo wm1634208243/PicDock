@@ -1,10 +1,20 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="magazine">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#171d1a" />
+    <meta name="theme-color" content="#f3efe6" />
     <title>picDock · 图片管理</title>
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("picdock-admin-theme");
+          if (stored === "soft" || stored === "magazine") {
+            document.documentElement.setAttribute("data-theme", stored);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>
