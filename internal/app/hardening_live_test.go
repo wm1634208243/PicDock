@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -384,6 +385,36 @@ func TestAdminRefererIsolationAndGzipExclusions(t *testing.T) {
 		r.Header.Set("Accept-Encoding", "gzip")
 		if shouldGzipRequest(r) {
 			t.Fatalf("expected %s to be excluded from gzip", p)
+		}
+	}
+}
+
+func TestValidateAvatarURL(t *testing.T) {
+	if got, err := validateAvatarURL("   "); err != nil || got != "" {
+		t.Fatalf("expected empty avatar to clear, got %q %v", got, err)
+	}
+	if got, err := validateAvatarURL("https://img.example.com/i/abc.png"); err != nil || got != "https://img.example.com/i/abc.png" {
+		t.Fatalf("expected https avatar URL to pass, got %q %v", got, err)
+	}
+	if got, err := validateAvatarURL("/i/abc.webp"); err != nil || got != "/i/abc.webp" {
+		t.Fatalf("expected /i/ avatar URL to pass, got %q %v", got, err)
+	}
+	// Valid 1x1 JPEG data URI
+	jpg := buildTestJPEGWithEXIFAndComment(t, 1, "")
+	dataURI := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg)
+	if _, err := validateAvatarURL(dataURI); err != nil {
+		t.Fatalf("expected valid JPEG data URI to pass, got %v", err)
+	}
+	// Reject XSS / SVG / path traversal / invalid data
+	for _, bad := range []string{
+		"javascript:alert(1)",
+		"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+		"data:image/png;base64,not-a-real-png",
+		"/i/../etc/passwd",
+		"ftp://example.com/a.png",
+	} {
+		if _, err := validateAvatarURL(bad); err == nil {
+			t.Fatalf("expected %q to be rejected", bad)
 		}
 	}
 }

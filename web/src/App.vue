@@ -41,6 +41,7 @@ const mobileNav = ref(false);
 
 const sessionInfo = ref({
   username: "admin",
+  avatar_url: "",
   public_url: location.origin,
   max_upload_mb: 20,
   version: "1.4.0",
@@ -491,7 +492,15 @@ onUnmounted(() => {
           <span class="text-truncate">默认：{{ defaultStorage?.name || "—" }}</span>
         </div>
         <div class="user-row">
-          <span class="avatar">{{ (sessionInfo.username || "A").slice(0, 1) }}</span>
+          <span
+            class="avatar"
+            style="cursor: pointer"
+            title="前往系统设置更换头像"
+            @click="navigate('settings')"
+          >
+            <img v-if="sessionInfo.avatar_url" :src="sessionInfo.avatar_url" alt="" />
+            <template v-else>{{ (sessionInfo.username || "A").slice(0, 1) }}</template>
+          </span>
           <div class="user-meta">
             <strong>{{ sessionInfo.username || "admin" }}</strong>
             <small>管理员</small>
@@ -713,8 +722,10 @@ onUnmounted(() => {
         <SettingsView
           v-else-if="section === 'settings'"
           :username="sessionInfo.username"
+          :avatar-url="sessionInfo.avatar_url"
           :server-settings="serverSettings"
           @settings-updated="(val) => (serverSettings = val)"
+          @avatar-updated="(url) => (sessionInfo.avatar_url = url)"
           @open-password="showPasswordModal = true"
           @open-studio="openSkinStudio"
           @open-docs="openDocs"

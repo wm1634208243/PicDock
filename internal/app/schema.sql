@@ -133,3 +133,5 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs(created_at DESC);
 INSERT INTO schema_migrations(version) VALUES (9) ON CONFLICT DO NOTHING;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '';
+INSERT INTO schema_migrations(version) VALUES (10) ON CONFLICT DO NOTHING;

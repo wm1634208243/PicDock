@@ -219,6 +219,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.wrap(s.admin(s.logout)))
 	mux.HandleFunc("POST /api/session", s.wrap(s.admin(s.session)))
 	mux.HandleFunc("POST /api/password", s.wrap(s.admin(s.changePassword)))
+	mux.HandleFunc("POST /api/avatar", s.wrap(s.admin(s.updateAvatar)))
 	mux.HandleFunc("POST /api/upload", s.wrap(s.uploadAuth(s.upload)))
 	mux.HandleFunc("POST /api/images/list", s.wrap(s.admin(s.listImages)))
 	mux.HandleFunc("POST /api/images/update", s.wrap(s.admin(s.updateImage)))

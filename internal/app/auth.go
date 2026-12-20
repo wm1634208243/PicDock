@@ -1,12 +1,17 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"image"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -238,15 +243,97 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 	sessHash := tokenHash(cookie.Value)
 	username := s.sessionUsername(r)
 	var totpEnabled bool
-	_ = s.db.QueryRow(r.Context(), "SELECT totp_enabled FROM admins WHERE username=$1", username).Scan(&totpEnabled)
+	var avatarURL string
+	_ = s.db.QueryRow(r.Context(), "SELECT totp_enabled, avatar_url FROM admins WHERE username=$1", username).Scan(&totpEnabled, &avatarURL)
 	return respond(w, 200, map[string]any{
 		"username":      username,
+		"avatar_url":    avatarURL,
 		"public_url":    s.cfg.PublicURL,
 		"max_upload_mb": s.cfg.MaxUploadBytes / 1024 / 1024,
 		"version":       AppVersion,
 		"csrf_token":    s.csrfTokenForSession(sessHash),
 		"totp_enabled":  totpEnabled,
 	})
+}
+
+func validateAvatarURL(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(v, "\r\n\x00") {
+		return "", problem(400, "invalid_avatar", "头像地址包含非法字符")
+	}
+	if strings.HasPrefix(v, "data:") {
+		if len(v) > 220*1024 {
+			return "", problem(400, "avatar_too_large", "头像图片过大，请控制在 160 KB 以内")
+		}
+		comma := strings.IndexByte(v, ',')
+		if comma < 0 {
+			return "", problem(400, "invalid_avatar", "头像数据格式无效")
+		}
+		header := strings.ToLower(v[:comma])
+		switch header {
+		case "data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64", "data:image/gif;base64":
+		default:
+			return "", problem(400, "invalid_avatar", "仅支持 PNG、JPEG、WebP 或 GIF 头像图片")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(v[comma+1:])
+		if err != nil || len(decoded) == 0 {
+			return "", problem(400, "invalid_avatar", "头像图片编码无效")
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(decoded))
+		if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 2048 || cfg.Height > 2048 {
+			return "", problem(400, "invalid_avatar", "无法解析头像图片或尺寸超出限制")
+		}
+		if format != "png" && format != "jpeg" && format != "webp" && format != "gif" {
+			return "", problem(400, "invalid_avatar", "仅支持 PNG、JPEG、WebP 或 GIF 头像图片")
+		}
+		return v, nil
+	}
+	if strings.HasPrefix(v, "/i/") {
+		if len(v) > 256 || strings.Contains(v, "..") || strings.ContainsAny(v, " \t") {
+			return "", problem(400, "invalid_avatar", "无效的站内图片路径")
+		}
+		return v, nil
+	}
+	if len(v) > 1024 {
+		return "", problem(400, "invalid_avatar", "头像链接过长")
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", problem(400, "invalid_avatar", "头像链接需为 http(s):// 地址、/i/ 站内直链或上传图片")
+	}
+	return v, nil
+}
+
+func (s *Server) updateAvatar(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 256*1024)
+	var req struct {
+		AvatarURL string `json:"avatar_url"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return problem(400, "invalid_request", "请求参数格式无效或头像体积过大")
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		return problem(400, "invalid_request", "请求体只能包含单个 JSON 对象")
+	}
+	clean, err := validateAvatarURL(req.AvatarURL)
+	if err != nil {
+		return err
+	}
+	username := s.sessionUsername(r)
+	if _, err := s.db.Exec(r.Context(), "UPDATE admins SET avatar_url=$1 WHERE username=$2", clean, username); err != nil {
+		return err
+	}
+	action := "avatar_updated"
+	if clean == "" {
+		action = "avatar_reset"
+	}
+	s.recordAudit(r.Context(), r, username, action, username, "")
+	return respond(w, 200, map[string]string{"avatar_url": clean})
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
