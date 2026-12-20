@@ -52,7 +52,15 @@ var objectTransport = func() *http.Transport {
 		if len(ips) == 0 {
 			return nil, errors.New("no IP addresses resolved")
 		}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		var lastErr error
+		for _, ipAddr := range ips {
+			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
 	}
 	return transport
 }()
