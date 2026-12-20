@@ -44,7 +44,7 @@ const sessionInfo = ref({
   avatar_url: "",
   public_url: location.origin,
   max_upload_mb: 20,
-  version: "1.4.0",
+  version: "1.4.1",
 });
 const storages = ref([]);
 const albums = ref([]);
@@ -399,7 +399,7 @@ onUnmounted(() => {
       <a href="#" class="brand" @click.prevent="navigate('images')">
         <BrandIcon :size="24" />
         <span>PicDock</span>
-        <span class="brand-version">v{{ sessionInfo.version || "1.4.0" }}</span>
+        <span class="brand-version">v{{ sessionInfo.version || "1.4.1" }}</span>
       </a>
 
       <div class="nav-group">
@@ -735,7 +735,7 @@ onUnmounted(() => {
       </main>
 
       <footer class="app-footer">
-        <span>PicDock v{{ sessionInfo.version || "1.4.0" }} · 自托管图床</span>
+        <span>PicDock v{{ sessionInfo.version || "1.4.1" }} · 自托管图床</span>
         <a
           href="https://github.com/wm1634208243/PicDock"
           target="_blank"
