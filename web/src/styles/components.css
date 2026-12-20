@@ -2000,5 +2000,198 @@ html[data-surface="glass"] .sidebar {
   opacity: 1;
 }
 
+/* ================================
+ * Mobile Phone Polish (<= 640px)
+ * ================================ */
+@media (max-width: 640px) {
+  .page {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .page-header {
+    gap: 8px;
+  }
+
+  .page-header h1 {
+    font-size: 19px;
+  }
+
+  /* Compact single-row horizontal stats strip so gallery is visible above the fold */
+  .stats-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .stats-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stats-grid .stat-card {
+    flex: 0 0 auto;
+    min-width: 112px;
+    padding: 10px 12px;
+    gap: 2px;
+  }
+
+  .stats-grid .stat-card span {
+    font-size: 11px;
+  }
+
+  .stats-grid .stat-card strong {
+    font-size: 16px;
+  }
+
+  /* Compact upload zone */
+  .upload-panel {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .upload-icon-box {
+    display: none;
+  }
+
+  .upload-body h2 {
+    font-size: 14px;
+  }
+
+  .upload-body p {
+    font-size: 12px;
+  }
+
+  .upload-options {
+    gap: 8px 10px;
+  }
+
+  .upload-panel > .btn-primary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Tidy filter toolbar on narrow screens */
+  .toolbar {
+    gap: 8px;
+  }
+
+  .toolbar > .toolbar-group {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .search-box {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .search-box .input {
+    width: 100%;
+  }
+
+  .toolbar > .toolbar-group:first-child .select {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+
+  .zoom-control {
+    display: none;
+  }
+
+  /* Native album-like 2-column photo grid by default on phones */
+  .image-grid:not([data-custom-size="true"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .card-overlay-top {
+    padding: 6px;
+  }
+
+  .overlay-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .image-meta-block {
+    padding: 8px 10px;
+    gap: 3px;
+  }
+
+  .image-title {
+    font-size: 12.5px;
+  }
+
+  .image-sub {
+    font-size: 11px;
+  }
+
+  .ext-pill,
+  .live-badge {
+    font-size: 9.5px;
+    padding: 2px 5px;
+  }
+
+  /* Batch bar & tables */
+  .batch-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Mobile-friendly modals & Live Photo stage */
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .modal {
+    max-height: 94dvh;
+    border-radius: 14px;
+  }
+
+  .modal-head {
+    padding: 12px 14px;
+  }
+
+  .modal-head h2 {
+    font-size: 15px;
+  }
+
+  .detail-stage {
+    min-height: 230px;
+    max-height: 46dvh;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .detail-stage img,
+  .detail-stage video.live-video-layer {
+    max-height: 43dvh;
+  }
+
+  .detail-panel {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .copy-btn-row {
+    gap: 6px;
+  }
+
+  .pagination {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
 
 

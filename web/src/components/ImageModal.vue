@@ -43,10 +43,19 @@ const saving = ref(false);
 const imgError = ref(false);
 const livePlaying = ref(false);
 const liveVideoRef = ref(null);
+let longPressTimer = null;
+
+function clearLongPress() {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
+}
 
 watch(
   () => props.image,
   (img) => {
+    clearLongPress();
     imgError.value = false;
     livePlaying.value = false;
     if (img) {
@@ -101,7 +110,25 @@ function stopLive() {
   }
 }
 
+function onStagePointerDown(event) {
+  if (!props.image?.is_live || !props.image?.live_video_url || props.trashed) return;
+  if (event.target?.closest("button")) return;
+  clearLongPress();
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null;
+    startLive();
+  }, 220);
+}
+
+function onStagePointerUp() {
+  clearLongPress();
+  if (livePlaying.value) {
+    stopLive();
+  }
+}
+
 function toggleLive() {
+  clearLongPress();
   if (livePlaying.value) {
     stopLive();
   } else {
@@ -177,15 +204,21 @@ async function saveMetadata() {
         </button>
       </div>
       <div class="detail-layout">
-        <div class="detail-stage checkerboard">
+        <div
+          class="detail-stage checkerboard"
+          @pointerdown="onStagePointerDown"
+          @pointerup="onStagePointerUp"
+          @pointercancel="onStagePointerUp"
+          @contextmenu="image.is_live && !trashed && $event.preventDefault()"
+        >
           <button
             v-if="image.is_live && image.live_video_url && !trashed"
             type="button"
             class="live-stage-pill"
             :class="{ playing: livePlaying }"
             aria-label="播放实况照片"
-            title="点击或悬停播放实况"
-            @click="toggleLive"
+            title="点击、悬停或长按图片播放实况"
+            @click.stop="toggleLive"
             @mouseenter="startLive"
             @mouseleave="stopLive"
           >
