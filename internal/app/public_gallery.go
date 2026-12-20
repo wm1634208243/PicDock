@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,8 @@ type publicImageView struct {
 	AlbumName    string    `json:"album_name,omitempty"`
 	URL          string    `json:"url"`
 	ThumbnailURL string    `json:"thumbnail_url"`
+	IsLive       bool      `json:"is_live,omitempty"`
+	LiveVideoURL string    `json:"live_video_url,omitempty"`
 	Extension    string    `json:"extension"`
 	Size         int64     `json:"size"`
 	Width        int       `json:"width"`
@@ -152,7 +155,7 @@ func (s *Server) publicImages(w http.ResponseWriter, r *http.Request) error {
 	args = append(args, pageSize, (page-1)*pageSize)
 	listSQL := fmt.Sprintf(`
 SELECT i.id, i.filename, i.alt, i.tags, i.album_id, COALESCE(a.name, ''),
-       i.extension, i.size, i.width, i.height, i.created_at
+       i.extension, i.size, i.width, i.height, i.live_video_key, i.created_at
 FROM images i
 LEFT JOIN albums a ON a.id = i.album_id
 WHERE %s
@@ -167,7 +170,8 @@ LIMIT $%d OFFSET $%d`, where, orderBy, len(args)-1, len(args))
 	items := []publicImageView{}
 	for rows.Next() {
 		var it publicImageView
-		if err := rows.Scan(&it.ID, &it.Filename, &it.Alt, &it.Tags, &it.AlbumID, &it.AlbumName, &it.Extension, &it.Size, &it.Width, &it.Height, &it.CreatedAt); err != nil {
+		var liveKey string
+		if err := rows.Scan(&it.ID, &it.Filename, &it.Alt, &it.Tags, &it.AlbumID, &it.AlbumName, &it.Extension, &it.Size, &it.Width, &it.Height, &liveKey, &it.CreatedAt); err != nil {
 			return err
 		}
 		if it.Tags == nil {
@@ -175,6 +179,14 @@ LIMIT $%d OFFSET $%d`, where, orderBy, len(args)-1, len(args))
 		}
 		it.URL = s.imageURL(it.ID, it.Extension)
 		it.ThumbnailURL = "/t/" + it.ID + "." + it.Extension
+		if liveKey != "" {
+			it.IsLive = true
+			liveExt := strings.TrimPrefix(strings.ToLower(path.Ext(liveKey)), ".")
+			if liveExt == "" {
+				liveExt = "mov"
+			}
+			it.LiveVideoURL = s.liveVideoURL(it.ID, liveExt)
+		}
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {

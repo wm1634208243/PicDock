@@ -710,4 +710,84 @@ describe("PicDock admin UI", () => {
     });
     wrapper.unmount();
   });
+
+  test("attaches X-PicDock-CSRF header, saves strip_exif setting, and renders Live Photo badge and player", async () => {
+    const savedSettings = [];
+    const seenHeaders = {};
+    const liveImg = {
+      ...sampleImage,
+      id: "99999999-9999-4999-8999-999999999999",
+      filename: "IMG_LIVE.JPG",
+      is_live: true,
+      live_video_url: "http://localhost:8080/v/99999999-9999-4999-8999-999999999999.mov",
+      live_video_size: 123456,
+    };
+    const handlers = signedInHandlers({
+      session: () =>
+        success({
+          authenticated: true,
+          username: "admin",
+          max_upload_mb: 20,
+          public_url: "http://localhost:8080",
+          csrf_token: "csrf-secret-token-123",
+        }),
+      "images/list": () => success({ items: [liveImg], total: 1, page: 1, page_size: 24 }),
+      settings: (body) => {
+        if (Object.keys(body).length > 0) {
+          savedSettings.push(body);
+          return success({
+            trash_retention_days: 30,
+            dedupe_mode: "off",
+            hotlink_allowlist: "",
+            custom_copy_template: "![{alt}]({url})",
+            strip_exif: Boolean(body.strip_exif),
+          });
+        }
+        return success({
+          trash_retention_days: 30,
+          dedupe_mode: "off",
+          hotlink_allowlist: "",
+          custom_copy_template: "![{alt}]({url})",
+          strip_exif: true,
+        });
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init = {}) => {
+        const key = String(url).replace(/^\/api\//, "");
+        seenHeaders[key] = init.headers || {};
+        const body = init.body && typeof init.body === "string" ? JSON.parse(init.body) : {};
+        const fn = handlers[key];
+        if (!fn) throw new Error(`unhandled api: ${key}`);
+        return fn(body);
+      }),
+    );
+
+    const wrapper = await mountApp();
+    // CSRF token returned by session should be sent on subsequent API calls.
+    expect(seenHeaders["images/list"]["X-PicDock-CSRF"]).toBe("csrf-secret-token-123");
+
+    // Ensure grid view and verify Live Photo badge in gallery card & player in detail modal.
+    await wrapper.get("button[aria-label='网格视图']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".live-badge").exists()).toBe(true);
+    await wrapper.get("button[aria-label='查看 IMG_LIVE.JPG']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".live-stage-pill").exists()).toBe(true);
+    expect(wrapper.find("video.live-video-layer").attributes("src")).toBe(liveImg.live_video_url);
+    await wrapper.get("button[aria-label='关闭图片详情']").trigger("click");
+
+    // Toggle strip_exif off in Settings and submit.
+    await navButton(wrapper, "系统设置").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("上传时自动清除 JPEG EXIF/GPS 隐私元数据");
+    const exifCheckbox = wrapper.get("form.settings-card input[type='checkbox']");
+    expect(exifCheckbox.element.checked).toBe(true);
+    await exifCheckbox.setValue(false);
+    await wrapper.get("form.settings-card").trigger("submit");
+    await flushPromises();
+    expect(savedSettings[0].strip_exif).toBe(false);
+    wrapper.unmount();
+  });
 });

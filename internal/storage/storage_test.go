@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -142,5 +143,22 @@ func TestValidationAndPublicURL(t *testing.T) {
 	}
 	if got := b.PublicURL("a b.png"); got != "https://cdn.example.com/album/a%20b.png" {
 		t.Fatal(got)
+	}
+}
+
+func TestIsBlockedMetadataIP(t *testing.T) {
+	blocked := []string{"169.254.169.254", "169.254.170.2", "fe80::1"}
+	for _, raw := range blocked {
+		ip := net.ParseIP(raw)
+		if !isBlockedMetadataIP(ip) {
+			t.Fatalf("expected metadata IP %s to be blocked", raw)
+		}
+	}
+	allowed := []string{"127.0.0.1", "10.0.0.5", "192.168.1.10", "8.8.8.8"}
+	for _, raw := range allowed {
+		ip := net.ParseIP(raw)
+		if isBlockedMetadataIP(ip) {
+			t.Fatalf("expected normal/LAN IP %s to be allowed", raw)
+		}
 	}
 }

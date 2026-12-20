@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	_ "image/png"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path"
@@ -29,27 +31,31 @@ import (
 )
 
 type imageView struct {
-	ID           string     `json:"id"`
-	Filename     string     `json:"filename"`
-	Alt          string     `json:"alt"`
-	Tags         []string   `json:"tags"`
-	AlbumID      *string    `json:"album_id,omitempty"`
-	AlbumName    *string    `json:"album_name,omitempty"`
-	StorageID    string     `json:"storage_id"`
-	StorageName  string     `json:"storage_name"`
-	MIME         string     `json:"mime"`
-	Extension    string     `json:"extension"`
-	Size         int64      `json:"size"`
-	Width        int        `json:"width"`
-	Height       int        `json:"height"`
-	SHA256       string     `json:"sha256"`
-	CreatedAt    time.Time  `json:"created_at"`
-	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
-	URL          string     `json:"url"`
-	ThumbnailURL string     `json:"thumbnail_url"`
-	Markdown     string     `json:"markdown"`
-	HTML         string     `json:"html"`
-	BBCode       string     `json:"bbcode"`
+	ID            string     `json:"id"`
+	Filename      string     `json:"filename"`
+	Alt           string     `json:"alt"`
+	Tags          []string   `json:"tags"`
+	AlbumID       *string    `json:"album_id,omitempty"`
+	AlbumName     *string    `json:"album_name,omitempty"`
+	StorageID     string     `json:"storage_id"`
+	StorageName   string     `json:"storage_name"`
+	MIME          string     `json:"mime"`
+	Extension     string     `json:"extension"`
+	Size          int64      `json:"size"`
+	Width         int        `json:"width"`
+	Height        int        `json:"height"`
+	SHA256        string     `json:"sha256"`
+	CreatedAt     time.Time  `json:"created_at"`
+	DeletedAt     *time.Time `json:"deleted_at,omitempty"`
+	URL           string     `json:"url"`
+	ThumbnailURL  string     `json:"thumbnail_url"`
+	IsLive        bool       `json:"is_live,omitempty"`
+	LiveVideoURL  string     `json:"live_video_url,omitempty"`
+	LiveVideoSize int64      `json:"live_video_size,omitempty"`
+	Markdown      string     `json:"markdown"`
+	HTML          string     `json:"html"`
+	BBCode        string     `json:"bbcode"`
+	liveVideoKey  string
 }
 
 func (s *Server) decorateImage(v *imageView, trashed bool) {
@@ -62,6 +68,16 @@ func (s *Server) decorateImage(v *imageView, trashed bool) {
 	} else {
 		v.ThumbnailURL = "/t/" + v.ID + "." + v.Extension
 	}
+	if v.liveVideoKey != "" {
+		v.IsLive = true
+		if !trashed {
+			liveExt := strings.TrimPrefix(strings.ToLower(path.Ext(v.liveVideoKey)), ".")
+			if liveExt == "" {
+				liveExt = "mov"
+			}
+			v.LiveVideoURL = s.liveVideoURL(v.ID, liveExt)
+		}
+	}
 	label := v.Alt
 	if strings.TrimSpace(label) == "" {
 		label = v.Filename
@@ -69,6 +85,21 @@ func (s *Server) decorateImage(v *imageView, trashed bool) {
 	v.Markdown = "![" + markdownAlt(label) + "](" + v.URL + ")"
 	v.HTML = `<img src="` + html.EscapeString(v.URL) + `" alt="` + html.EscapeString(label) + `" />`
 	v.BBCode = "[img]" + v.URL + "[/img]"
+}
+
+func validateLiveVideoHeader(filename string, hdr []byte) (ext, mime string, ok bool) {
+	if len(hdr) < 12 || string(hdr[4:8]) != "ftyp" {
+		return "", "", false
+	}
+	rawExt := strings.ToLower(strings.TrimPrefix(path.Ext(filename), "."))
+	switch rawExt {
+	case "mp4", "m4v":
+		return "mp4", "video/mp4", true
+	case "mov", "qt", "":
+		return "mov", "video/quicktime", true
+	default:
+		return "", "", false
+	}
 }
 
 func normalizeTags(raw []string) []string {
@@ -103,7 +134,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return problem(429, "upload_busy", "当前上传并发已满，请稍后重试。")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes+1024*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes*2+2*1024*1024)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		return problem(413, "invalid_upload", "无效的上传请求，或文件超过大小上限。")
 	}
@@ -137,37 +168,91 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 	if _, err = reader.Seek(0, 0); err != nil {
 		return err
 	}
-	hash := sha256.New()
-	if _, err = io.Copy(hash, reader); err != nil {
-		return err
-	}
-	sum := hex.EncodeToString(hash.Sum(nil))
-	if _, err = reader.Seek(0, 0); err != nil {
-		return err
-	}
 
 	settings := s.loadSettings(r.Context())
+	var uploadReader io.Reader = reader
+	uploadSize := file.Size
+	var sum string
+	if format == "jpeg" && settings.StripEXIF {
+		raw, readErr := io.ReadAll(io.LimitReader(reader, s.cfg.MaxUploadBytes+1))
+		if readErr != nil {
+			return readErr
+		}
+		if stripped, changed := stripJPEGMetadata(raw); changed {
+			raw = stripped
+		}
+		digest := sha256.Sum256(raw)
+		sum = hex.EncodeToString(digest[:])
+		uploadSize = int64(len(raw))
+		uploadReader = bytes.NewReader(raw)
+	} else {
+		hash := sha256.New()
+		if _, err = io.Copy(hash, reader); err != nil {
+			return err
+		}
+		sum = hex.EncodeToString(hash.Sum(nil))
+		if _, err = reader.Seek(0, 0); err != nil {
+			return err
+		}
+	}
+
+	// Optional Apple Live Photo companion video (.MOV / .MP4)
+	var liveFile *multipart.FileHeader
+	var liveReader multipart.File
+	var liveExt, liveMime string
+	if liveFiles := r.MultipartForm.File["live_video"]; len(liveFiles) > 0 {
+		if len(liveFiles) != 1 {
+			return problem(400, "invalid_live_video", "每张实况照片仅支持绑定一个伴生视频。")
+		}
+		liveFile = liveFiles[0]
+		if liveFile.Size < 1 || liveFile.Size > s.cfg.MaxUploadBytes {
+			return problem(413, "live_video_too_large", "实况伴生视频大小超过配置上限。")
+		}
+		lf, openErr := liveFile.Open()
+		if openErr != nil {
+			return openErr
+		}
+		defer lf.Close()
+		hdr := make([]byte, 16)
+		n, _ := io.ReadFull(lf, hdr)
+		var valid bool
+		liveExt, liveMime, valid = validateLiveVideoHeader(liveFile.Filename, hdr[:n])
+		if !valid {
+			return problem(400, "invalid_live_video", "实况伴生视频仅支持苹果 MOV 或 MP4 视频文件。")
+		}
+		if _, err = lf.Seek(0, 0); err != nil {
+			return err
+		}
+		liveReader = lf
+	}
+
 	force := r.FormValue("force") == "1" || r.FormValue("force") == "true"
 	var duplicateID string
 	var existing imageView
 	err = s.db.QueryRow(r.Context(), `
-SELECT i.id, i.filename, i.alt, i.tags, i.album_id, a.name, i.storage_id, s.name, i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.created_at
+SELECT i.id, i.filename, i.alt, i.tags, i.album_id, a.name, i.storage_id, s.name, i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.live_video_key, i.live_video_size, i.created_at
 FROM images i
 JOIN storages s ON s.id = i.storage_id
 LEFT JOIN albums a ON a.id = i.album_id
 WHERE i.sha256 = $1 AND i.state = 'ready' AND i.deleted_at IS NULL
 ORDER BY i.created_at ASC
-LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.Tags, &existing.AlbumID, &existing.AlbumName, &existing.StorageID, &existing.StorageName, &existing.MIME, &existing.Extension, &existing.Size, &existing.Width, &existing.Height, &existing.SHA256, &existing.CreatedAt)
+LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.Tags, &existing.AlbumID, &existing.AlbumName, &existing.StorageID, &existing.StorageName, &existing.MIME, &existing.Extension, &existing.Size, &existing.Width, &existing.Height, &existing.SHA256, &existing.liveVideoKey, &existing.LiveVideoSize, &existing.CreatedAt)
 	if err == nil {
 		duplicateID = existing.ID
-		if settings.DedupeMode == "reuse" && !force {
+		if settings.DedupeMode == "reuse" && !force && (liveFile == nil || existing.liveVideoKey != "") {
 			s.decorateImage(&existing, false)
-			return respond(w, 200, map[string]any{
+			resp := map[string]any{
 				"id": existing.ID, "url": existing.URL, "thumbnail_url": existing.ThumbnailURL,
 				"markdown": existing.Markdown, "html": existing.HTML, "bbcode": existing.BBCode,
 				"filename": existing.Filename, "size": existing.Size, "width": existing.Width,
 				"height": existing.Height, "storage_id": existing.StorageID, "duplicate": true,
-			})
+			}
+			if existing.IsLive {
+				resp["is_live"] = true
+				resp["live_video_url"] = existing.LiveVideoURL
+				resp["live_video_size"] = existing.LiveVideoSize
+			}
+			return respond(w, 200, resp)
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
@@ -204,20 +289,34 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 		return err
 	}
 	id := uuid.NewString()
-	key := time.Now().UTC().Format("2006/01/02/") + id + "." + ext
+	datePrefix := time.Now().UTC().Format("2006/01/02/")
+	key := datePrefix + id + "." + ext
+	var liveKey string
+	var liveSize int64
+	if liveFile != nil {
+		liveKey = datePrefix + id + "." + liveExt
+		liveSize = liveFile.Size
+	}
 	mime := "image/" + format
 	if format == "jpeg" {
 		mime = "image/jpeg"
 	}
-	_, err = s.db.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending')`, id, storageID, albumID, key, filename, alt, tags, mime, ext, file.Size, cfg.Width, cfg.Height, sum)
+	_, err = s.db.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,live_video_key,live_video_mime,live_video_size,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending')`, id, storageID, albumID, key, filename, alt, tags, mime, ext, uploadSize, cfg.Width, cfg.Height, sum, liveKey, liveMime, liveSize)
 	if err != nil {
 		return err
 	}
 	// Keep the pending record until a successful write and database transition.
-	if err = b.Put(r.Context(), key, reader, file.Size, mime); err != nil {
+	if err = b.Put(r.Context(), key, uploadReader, uploadSize, mime); err != nil {
 		slog.Error("object upload failed", "image_id", id, "error", err)
 		s.discardPending(id, b, key)
 		return problem(502, "upload_failed", "写入存储失败，请检查存储配置与权限。")
+	}
+	if liveKey != "" {
+		if err = b.Put(r.Context(), liveKey, liveReader, liveSize, liveMime); err != nil {
+			slog.Error("live video upload failed", "image_id", id, "error", err)
+			s.discardPending(id, b, key, liveKey)
+			return problem(502, "upload_failed", "写入实况伴生视频失败，请检查存储配置与权限。")
+		}
 	}
 	tag, err := s.db.Exec(r.Context(), "UPDATE images SET state='ready' WHERE id=$1 AND state='pending'", id)
 	if err != nil || tag.RowsAffected() != 1 {
@@ -239,10 +338,15 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 		"html":          `<img src="` + html.EscapeString(link) + `" alt="` + html.EscapeString(label) + `" />`,
 		"bbcode":        "[img]" + link + "[/img]",
 		"filename":      filename,
-		"size":          file.Size,
+		"size":          uploadSize,
 		"width":         cfg.Width,
 		"height":        cfg.Height,
 		"storage_id":    storageID,
+	}
+	if liveKey != "" {
+		payload["is_live"] = true
+		payload["live_video_url"] = s.liveVideoURL(id, liveExt)
+		payload["live_video_size"] = liveSize
 	}
 	if duplicateID != "" {
 		payload["duplicate_id"] = duplicateID
@@ -253,12 +357,17 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 // Failed uploads retain their database record whenever object cleanup fails.
 func (s *Server) discardPending(id string, b interface {
 	Delete(context.Context, string) error
-}, key string) {
+}, keys ...string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := b.Delete(ctx, key); err != nil {
-		slog.Error("pending object cleanup failed", "image_id", id, "error", err)
-		return
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if err := b.Delete(ctx, key); err != nil {
+			slog.Error("pending object cleanup failed", "image_id", id, "key", key, "error", err)
+			return
+		}
 	}
 	if _, err := s.db.Exec(ctx, "DELETE FROM images WHERE id=$1 AND state='pending'", id); err != nil {
 		slog.Error("pending record cleanup failed", "image_id", id, "error", err)
@@ -354,7 +463,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows, err := s.db.Query(r.Context(), `
 SELECT i.id, i.filename, i.alt, i.tags, i.album_id, a.name, i.storage_id, s.name,
-       i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.created_at, i.deleted_at
+       i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.live_video_key, i.live_video_size, i.created_at, i.deleted_at
 FROM images i
 JOIN storages s ON s.id = i.storage_id
 LEFT JOIN albums a ON a.id = i.album_id`+filter+orderBy+` LIMIT 24 OFFSET $`+strconv.Itoa(len(args)+1), append(args, (req.Page-1)*24)...)
@@ -365,7 +474,7 @@ LEFT JOIN albums a ON a.id = i.album_id`+filter+orderBy+` LIMIT 24 OFFSET $`+str
 	list := []imageView{}
 	for rows.Next() {
 		var v imageView
-		if err := rows.Scan(&v.ID, &v.Filename, &v.Alt, &v.Tags, &v.AlbumID, &v.AlbumName, &v.StorageID, &v.StorageName, &v.MIME, &v.Extension, &v.Size, &v.Width, &v.Height, &v.SHA256, &v.CreatedAt, &v.DeletedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.Filename, &v.Alt, &v.Tags, &v.AlbumID, &v.AlbumName, &v.StorageID, &v.StorageName, &v.MIME, &v.Extension, &v.Size, &v.Width, &v.Height, &v.SHA256, &v.liveVideoKey, &v.LiveVideoSize, &v.CreatedAt, &v.DeletedAt); err != nil {
 			return err
 		}
 		s.decorateImage(&v, req.Trashed)
@@ -433,11 +542,11 @@ func (s *Server) updateImage(w http.ResponseWriter, r *http.Request) error {
 	var v imageView
 	err := s.db.QueryRow(r.Context(), `
 SELECT i.id, i.filename, i.alt, i.tags, i.album_id, a.name, i.storage_id, s.name,
-       i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.created_at, i.deleted_at
+       i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.live_video_key, i.live_video_size, i.created_at, i.deleted_at
 FROM images i
 JOIN storages s ON s.id = i.storage_id
 LEFT JOIN albums a ON a.id = i.album_id
-WHERE i.id = $1`, req.ID).Scan(&v.ID, &v.Filename, &v.Alt, &v.Tags, &v.AlbumID, &v.AlbumName, &v.StorageID, &v.StorageName, &v.MIME, &v.Extension, &v.Size, &v.Width, &v.Height, &v.SHA256, &v.CreatedAt, &v.DeletedAt)
+WHERE i.id = $1`, req.ID).Scan(&v.ID, &v.Filename, &v.Alt, &v.Tags, &v.AlbumID, &v.AlbumName, &v.StorageID, &v.StorageName, &v.MIME, &v.Extension, &v.Size, &v.Width, &v.Height, &v.SHA256, &v.liveVideoKey, &v.LiveVideoSize, &v.CreatedAt, &v.DeletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return problem(404, "image_not_found", "图片不存在")
 	}
@@ -703,8 +812,8 @@ func (s *Server) removeImage(ctx context.Context, id string, staleOnly bool) err
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var storageID, key, state string
-	err = tx.QueryRow(ctx, "SELECT storage_id,object_key,state FROM images WHERE id=$1 FOR UPDATE", id).Scan(&storageID, &key, &state)
+	var storageID, key, liveKey, state string
+	err = tx.QueryRow(ctx, "SELECT storage_id,object_key,live_video_key,state FROM images WHERE id=$1 FOR UPDATE", id).Scan(&storageID, &key, &liveKey, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -727,6 +836,12 @@ func (s *Server) removeImage(ctx context.Context, id string, staleOnly bool) err
 	if err = b.Delete(ctx, key); err != nil {
 		slog.Error("object deletion failed", "image_id", id, "error", err)
 		return problem(502, "delete_failed", "从存储中删除文件失败，请重试。")
+	}
+	if liveKey != "" {
+		if err = b.Delete(ctx, liveKey); err != nil {
+			slog.Error("live video deletion failed", "image_id", id, "error", err)
+			return problem(502, "delete_failed", "从存储中删除实况视频失败，请重试。")
+		}
 	}
 	if _, err = tx.Exec(ctx, "DELETE FROM images WHERE id=$1", id); err != nil {
 		return err
@@ -800,6 +915,76 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
 	}
 	if _, err = io.Copy(w, obj); err != nil {
 		slog.Warn("image response interrupted", "image_id", id, "error", err)
+	}
+	return nil
+}
+
+func (s *Server) serveLiveVideo(w http.ResponseWriter, r *http.Request) error {
+	if err := s.checkHotlink(r); err != nil {
+		return err
+	}
+	file := r.PathValue("file")
+	ext := strings.ToLower(path.Ext(file))
+	id := strings.TrimSuffix(file, path.Ext(file))
+	if uuid.Validate(id) != nil {
+		return problem(404, "live_video_not_found", "实况视频不存在")
+	}
+	entry, ok := s.cachedImage(id)
+	if !ok {
+		var err error
+		entry, err = s.loadImage(r.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return problem(404, "live_video_not_found", "实况视频不存在")
+		}
+		if err != nil {
+			return err
+		}
+		s.cacheImage(id, entry)
+	}
+	if entry.liveVideoKey == "" || ext != strings.ToLower(path.Ext(entry.liveVideoKey)) {
+		return problem(404, "live_video_not_found", "实况视频不存在")
+	}
+	_, b, err := s.storageAndBackend(r.Context(), entry.storageID)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+	if link := b.PublicURL(entry.liveVideoKey); link != "" {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.Redirect(w, r, link, http.StatusTemporaryRedirect)
+		return nil
+	}
+	etag := `"` + entry.sha256 + `-live"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+	obj, err := b.Open(r.Context(), entry.liveVideoKey)
+	if err != nil {
+		slog.Error("live video read failed", "image_id", id, "error", err)
+		return problem(502, "live_video_unavailable", "存储暂时无法读取该实况视频")
+	}
+	defer obj.Close()
+	mime := entry.liveVideoMime
+	if mime == "" {
+		mime = "video/quicktime"
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Disposition", `inline; filename="`+id+ext+`"`)
+	if f, ok := obj.(*os.File); ok {
+		http.ServeContent(w, r, file, entry.created, f)
+		return nil
+	}
+	if entry.liveVideoSize > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(entry.liveVideoSize, 10))
+	}
+	if r.Method == "HEAD" {
+		return nil
+	}
+	if _, err = io.Copy(w, obj); err != nil {
+		slog.Warn("live video response interrupted", "image_id", id, "error", err)
 	}
 	return nil
 }

@@ -2,6 +2,10 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -16,13 +20,22 @@ import (
 
 type tokenStorageKey struct{}
 
+const maxLoginAttemptEntries = 10000
+
 func clientIP(r *http.Request) string {
+	return clientIPWithProxy(r, true)
+}
+
+func clientIPWithProxy(r *http.Request, trustProxy bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
+	if !trustProxy {
+		return host
+	}
 	remote := net.ParseIP(host)
-	// Trust forwarding headers only when the direct peer is loopback or private (reverse proxy).
+	// Trust forwarding headers only when explicitly enabled and direct peer is loopback or private (reverse proxy).
 	if remote != nil && (remote.IsLoopback() || remote.IsPrivate()) {
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
 			if ip := net.ParseIP(xri); ip != nil {
@@ -39,6 +52,13 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+func (s *Server) csrfTokenForSession(sessionHash string) string {
+	mac := hmac.New(sha256.New, s.cfg.EncryptionKey)
+	mac.Write([]byte("picdock-csrf:"))
+	mac.Write([]byte(sessionHash))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := s.checkOrigin(r); err != nil {
 		return err
@@ -50,7 +70,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
-	ip := clientIP(r)
+	ip := clientIPWithProxy(r, s.cfg.TrustProxy)
 	if !s.allowLogin(ip) {
 		return problem(429, "rate_limited", "登录尝试次数过多，请 15 分钟后再试。")
 	}
@@ -66,11 +86,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return problem(401, "invalid_credentials", "用户名或密码错误")
 	}
 	secret := randomSecret()
-	if _, err := s.db.Exec(r.Context(), "INSERT INTO sessions(hash,username,expires_at) VALUES ($1,$2,$3)", tokenHash(secret), req.Username, time.Now().Add(24*time.Hour)); err != nil {
+	sessHash := tokenHash(secret)
+	if _, err := s.db.Exec(r.Context(), "INSERT INTO sessions(hash,username,expires_at) VALUES ($1,$2,$3)", sessHash, req.Username, time.Now().Add(24*time.Hour)); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: "picdock_session", Value: secret, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
-	return respond(w, 200, map[string]string{"username": req.Username})
+	return respond(w, 200, map[string]string{
+		"username":   req.Username,
+		"csrf_token": s.csrfTokenForSession(sessHash),
+	})
 }
 
 func (s *Server) allowLogin(ip string) bool {
@@ -80,6 +104,12 @@ func (s *Server) allowLogin(ip string) bool {
 	for key, v := range s.loginAttempts {
 		if now.After(v.until) {
 			delete(s.loginAttempts, key)
+		}
+	}
+	if len(s.loginAttempts) >= maxLoginAttemptEntries {
+		if _, exists := s.loginAttempts[ip]; !exists {
+			// Bound memory under spoofed-IP floods by clearing stale map when saturated.
+			clear(s.loginAttempts)
 		}
 	}
 	a := s.loginAttempts[ip]
@@ -119,12 +149,24 @@ func (s *Server) admin(h handler) handler {
 		if err != nil {
 			return problem(401, "unauthorized", "请先登录")
 		}
+		sessHash := tokenHash(cookie.Value)
 		var exists bool
-		if err := s.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE hash=$1 AND expires_at>NOW())", tokenHash(cookie.Value)).Scan(&exists); err != nil {
+		if err := s.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE hash=$1 AND expires_at>NOW())", sessHash).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
 			return problem(401, "unauthorized", "登录已过期，请重新登录。")
+		}
+		// Enforce session-bound CSRF token on mutating/browser POST requests (except session bootstrap & logout).
+		if r.Method == http.MethodPost && r.URL.Path != "/api/session" && r.URL.Path != "/api/logout" {
+			gotCSRF := strings.TrimSpace(r.Header.Get("X-PicDock-CSRF"))
+			isBrowser := r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != ""
+			if gotCSRF != "" || isBrowser {
+				expected := s.csrfTokenForSession(sessHash)
+				if subtle.ConstantTimeCompare([]byte(gotCSRF), []byte(expected)) != 1 {
+					return problem(403, "invalid_csrf", "安全令牌无效或已过期，请刷新页面后重试。")
+				}
+			}
 		}
 		return h(w, r)
 	}
@@ -172,8 +214,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return problem(401, "unauthorized", "请先登录")
 	}
+	sessHash := tokenHash(cookie.Value)
 	var username string
-	if err := s.db.QueryRow(r.Context(), "SELECT username FROM sessions WHERE hash=$1 AND expires_at>NOW()", tokenHash(cookie.Value)).Scan(&username); err != nil {
+	if err := s.db.QueryRow(r.Context(), "SELECT username FROM sessions WHERE hash=$1 AND expires_at>NOW()", sessHash).Scan(&username); err != nil {
 		return problem(401, "unauthorized", "登录已过期，请重新登录。")
 	}
 	return respond(w, 200, map[string]any{
@@ -181,10 +224,15 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 		"public_url":    s.cfg.PublicURL,
 		"max_upload_mb": s.cfg.MaxUploadBytes / 1024 / 1024,
 		"version":       AppVersion,
+		"csrf_token":    s.csrfTokenForSession(sessHash),
 	})
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
+	ip := clientIPWithProxy(r, s.cfg.TrustProxy)
+	if !s.allowLogin("pwd:" + ip) {
+		return problem(429, "rate_limited", "密码修改尝试过于频繁，请 15 分钟后再试。")
+	}
 	var req struct {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`

@@ -41,11 +41,14 @@ const form = reactive({
 });
 const saving = ref(false);
 const imgError = ref(false);
+const livePlaying = ref(false);
+const liveVideoRef = ref(null);
 
 watch(
   () => props.image,
   (img) => {
     imgError.value = false;
+    livePlaying.value = false;
     if (img) {
       form.filename = img.filename || "";
       form.alt = img.alt || "";
@@ -63,6 +66,48 @@ const previewSrc = computed(() => {
   }
   return props.image.url;
 });
+
+function startLive() {
+  if (!props.image?.is_live || !props.image?.live_video_url || props.trashed) return;
+  const v = liveVideoRef.value;
+  if (!v) return;
+  livePlaying.value = true;
+  try {
+    v.currentTime = 0;
+    const p = v.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {
+        v.muted = true;
+        v.play?.().catch(() => {
+          livePlaying.value = false;
+        });
+      });
+    }
+  } catch {
+    livePlaying.value = false;
+  }
+}
+
+function stopLive() {
+  livePlaying.value = false;
+  const v = liveVideoRef.value;
+  if (v) {
+    try {
+      v.pause();
+      v.currentTime = 0;
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function toggleLive() {
+  if (livePlaying.value) {
+    stopLive();
+  } else {
+    startLive();
+  }
+}
 
 async function copyFormat(format) {
   const text = buildCopyText(props.image, format, props.customTemplate);
@@ -134,6 +179,20 @@ async function saveMetadata() {
       <div class="detail-layout">
         <div class="detail-stage checkerboard">
           <button
+            v-if="image.is_live && image.live_video_url && !trashed"
+            type="button"
+            class="live-stage-pill"
+            :class="{ playing: livePlaying }"
+            aria-label="播放实况照片"
+            title="点击或悬停播放实况"
+            @click="toggleLive"
+            @mouseenter="startLive"
+            @mouseleave="stopLive"
+          >
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>{{ livePlaying ? "LIVE 播放中" : "LIVE" }}</span>
+          </button>
+          <button
             v-if="hasPrev"
             type="button"
             class="nav-arrow prev"
@@ -152,6 +211,16 @@ async function saveMetadata() {
             :alt="image.alt || image.filename"
             @error="imgError = true"
           />
+          <video
+            v-if="image.is_live && image.live_video_url && !trashed"
+            ref="liveVideoRef"
+            class="live-video-layer"
+            :class="{ active: livePlaying }"
+            :src="image.live_video_url"
+            playsinline
+            preload="metadata"
+            @ended="livePlaying = false"
+          ></video>
           <button
             v-if="hasNext"
             type="button"
@@ -195,6 +264,14 @@ async function saveMetadata() {
               </button>
               <button type="button" class="btn btn-secondary btn-sm" @click="copyFormat('custom')">
                 自定义模板
+              </button>
+              <button
+                v-if="image.is_live && image.live_video_url"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="copyRaw('实况视频直链', image.live_video_url)"
+              >
+                实况视频
               </button>
               <a
                 class="btn btn-ghost btn-sm"

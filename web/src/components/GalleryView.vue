@@ -241,6 +241,25 @@ function batchDelete() {
   );
 }
 
+function isLiveVideoFile(file) {
+  if (!file) return false;
+  if (file.type === "video/quicktime" || file.type === "video/mp4") return true;
+  return /\.(mov|mp4|qt|m4v)$/i.test(file.name || "");
+}
+
+function isImageFile(file) {
+  if (!file) return false;
+  if (file.type) return file.type.startsWith("image/");
+  return /\.(jpe?g|png|gif|webp)$/i.test(file.name || "");
+}
+
+function fileBaseKey(name) {
+  return String(name || "")
+    .replace(/\.[^.]+$/, "")
+    .trim()
+    .toLowerCase();
+}
+
 async function uploadSingleItem(item) {
   item.error = "";
   item.progress = 0;
@@ -255,8 +274,12 @@ async function uploadSingleItem(item) {
     if (fileToSend.size > props.maxUploadMb * 1024 * 1024) {
       throw new Error(`文件超过 ${props.maxUploadMb} MB 上限`);
     }
+    if (item.liveVideo && item.liveVideo.size > props.maxUploadMb * 1024 * 1024) {
+      throw new Error(`实况伴生视频超过 ${props.maxUploadMb} MB 上限`);
+    }
     const form = new FormData();
     form.append("file", fileToSend);
+    if (item.liveVideo) form.append("live_video", item.liveVideo);
     if (uploadStorage.value) form.append("storage_id", uploadStorage.value);
     if (uploadAlbum.value) form.append("album_id", uploadAlbum.value);
     const result = await uploadWithProgress(form, (pct) => {
@@ -273,21 +296,47 @@ async function uploadSingleItem(item) {
 }
 
 async function handleFiles(fileList) {
-  const list = Array.from(fileList || []).filter((f) =>
-    f.type ? f.type.startsWith("image/") : true,
-  );
-  if (!list.length || uploading.value) return;
+  const all = Array.from(fileList || []);
+  const imageFiles = all.filter((f) => isImageFile(f));
+  const videoByBase = new Map();
+  let videoCount = 0;
+  for (const f of all) {
+    if (!isImageFile(f) && isLiveVideoFile(f)) {
+      videoCount++;
+      const base = fileBaseKey(f.name);
+      if (base && !videoByBase.has(base)) {
+        videoByBase.set(base, f);
+      }
+    }
+  }
+  if (!imageFiles.length) {
+    if (videoCount > 0) {
+      emit(
+        "notify",
+        "苹果实况照片需将同名图片与视频（如 IMG_001.JPG + IMG_001.MOV）一起选择或拖入上传",
+        true,
+      );
+    }
+    return;
+  }
+  if (uploading.value) return;
   uploading.value = true;
-  const items = list.map((file, idx) => ({
-    key: `${Date.now()}-${idx}-${file.name}`,
-    name: file.name,
-    rawFile: file,
-    pending: true,
-    progress: 0,
-    error: "",
-    duplicate: false,
-    result: null,
-  }));
+  const items = imageFiles.map((file, idx) => {
+    const base = fileBaseKey(file.name);
+    const liveVideo = base ? videoByBase.get(base) || null : null;
+    if (liveVideo) videoByBase.delete(base);
+    return {
+      key: `${Date.now()}-${idx}-${file.name}`,
+      name: file.name,
+      rawFile: file,
+      liveVideo,
+      pending: true,
+      progress: 0,
+      error: "",
+      duplicate: false,
+      result: null,
+    };
+  });
   uploadItems.value = items;
   try {
     let cursor = 0;
@@ -402,7 +451,7 @@ onUnmounted(() => {
     <div class="drop-overlay-inner">
       <Upload :size="36" />
       <h2>松开以上传图片</h2>
-      <p class="muted">支持 JPG、PNG、GIF、WebP</p>
+      <p class="muted">支持 JPG、PNG、GIF、WebP，以及同名图片 + MOV/MP4 实况照片</p>
     </div>
   </div>
 
@@ -439,7 +488,7 @@ onUnmounted(() => {
     <div class="upload-icon-box"><Upload :size="22" /></div>
     <div class="upload-body">
       <h2>{{ uploading ? "正在上传，请稍候…" : "拖拽到页面任意位置、粘贴（Ctrl+V），或点击上传" }}</h2>
-      <p>支持 JPG、PNG、GIF、WebP，单张上限 {{ maxUploadMb }} MB</p>
+      <p>支持 JPG、PNG、GIF、WebP 及苹果实况照片（同时拖入同名图片 + MOV/MP4），单文件上限 {{ maxUploadMb }} MB</p>
       <div class="upload-options">
         <label class="upload-opt">
           <span>存储</span>
@@ -493,7 +542,7 @@ onUnmounted(() => {
       class="sr-only"
       type="file"
       multiple
-      accept="image/jpeg,image/png,image/gif,image/webp"
+      accept="image/jpeg,image/png,image/gif,image/webp,video/quicktime,video/mp4,.mov,.mp4"
       aria-label="选择上传图片"
       @change="handleFiles($event.target.files)"
     />
@@ -511,6 +560,7 @@ onUnmounted(() => {
       <CheckCircle2 v-else-if="item.result" :size="15" style="color: var(--ok)" />
       <X v-else :size="15" style="color: var(--danger)" />
       <span class="result-name">{{ item.name }}</span>
+      <span v-if="item.liveVideo || item.result?.is_live" class="badge badge-accent">LIVE</span>
       <span v-if="item.duplicate" class="badge badge-warn">已秒传复用</span>
       <template v-if="item.pending">
         <div class="progress-bar"><div :style="{ width: item.progress + '%' }"></div></div>
@@ -696,6 +746,7 @@ onUnmounted(() => {
           loading="lazy"
           @error="markBroken(img.id)"
         />
+        <span v-if="img.is_live" class="live-badge">LIVE</span>
         <span class="ext-pill">{{ (img.extension || "").toUpperCase() }}</span>
       </button>
 
@@ -744,8 +795,9 @@ onUnmounted(() => {
             </button>
           </td>
           <td style="max-width: 260px">
-            <button type="button" class="btn-link text-truncate" style="max-width: 100%; display: block; text-align: left; padding: 0; color: var(--ink)" @click="$emit('preview', img, images)">
-              {{ img.filename }}
+            <button type="button" class="btn-link text-truncate" style="max-width: 100%; display: inline-flex; align-items: center; gap: 6px; text-align: left; padding: 0; color: var(--ink)" @click="$emit('preview', img, images)">
+              <span class="text-truncate">{{ img.filename }}</span>
+              <span v-if="img.is_live" class="badge badge-accent">LIVE</span>
             </button>
             <div v-if="img.tags?.length" class="tag-list" style="margin-top: 3px">
               <span v-for="t in img.tags" :key="t" class="tag-chip">{{ t }}</span>

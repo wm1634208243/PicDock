@@ -1,9 +1,40 @@
+const CSRF_STORAGE_KEY = "picdock-csrf";
+let csrfToken = "";
+
+function readCsrfToken() {
+  if (csrfToken) return csrfToken;
+  try {
+    csrfToken = sessionStorage.getItem(CSRF_STORAGE_KEY) || "";
+  } catch {
+    /* ignore storage errors */
+  }
+  return csrfToken;
+}
+
+export function setCsrfToken(token) {
+  csrfToken = token || "";
+  try {
+    if (csrfToken) {
+      sessionStorage.setItem(CSRF_STORAGE_KEY, csrfToken);
+    } else {
+      sessionStorage.removeItem(CSRF_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 export async function api(path, body = {}) {
   const isForm = body instanceof FormData;
+  const headers = isForm ? {} : { "Content-Type": "application/json" };
+  const token = readCsrfToken();
+  if (token) {
+    headers["X-PicDock-CSRF"] = token;
+  }
   const response = await fetch("/api/" + path, {
     method: "POST",
     credentials: "same-origin",
-    headers: isForm ? {} : { "Content-Type": "application/json" },
+    headers,
     body: isForm ? body : JSON.stringify(body),
   });
   let result;
@@ -18,6 +49,11 @@ export async function api(path, body = {}) {
     err.code = result.error?.code || "";
     throw err;
   }
+  if (result.data && typeof result.data.csrf_token === "string") {
+    setCsrfToken(result.data.csrf_token);
+  } else if (path === "logout" || (path === "session" && result.data?.authenticated === false)) {
+    setCsrfToken("");
+  }
   return result.data;
 }
 
@@ -26,6 +62,10 @@ export function uploadWithProgress(formData, onProgress) {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/upload");
     xhr.withCredentials = true;
+    const token = readCsrfToken();
+    if (token) {
+      xhr.setRequestHeader("X-PicDock-CSRF", token);
+    }
     xhr.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && onProgress) {
         onProgress(Math.round((event.loaded / event.total) * 100));

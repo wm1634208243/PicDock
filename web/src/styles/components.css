@@ -1926,5 +1926,79 @@ html[data-surface="glass"] .sidebar {
   line-height: 1.55;
 }
 
+/* Apple Live Photo badge & detail video playback */
+.live-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.live-stage-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.live-stage-pill:hover,
+.live-stage-pill.playing {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(250, 204, 21, 0.65);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.24);
+}
+
+.live-stage-pill.playing .live-dot {
+  background: #facc15;
+}
+
+.detail-stage video.live-video-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 16px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+  z-index: 2;
+}
+
+.detail-stage video.live-video-layer.active {
+  opacity: 1;
+}
+
 
 

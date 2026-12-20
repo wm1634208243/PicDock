@@ -1,0 +1,186 @@
+package app
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func buildTestJPEGWithEXIFAndComment(t *testing.T, orientation uint16, secret string) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(0, 0, color.RGBA{R: 255, G: 100, B: 50, A: 255})
+	var base bytes.Buffer
+	if err := jpeg.Encode(&base, img, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	raw := base.Bytes()
+	// Build a minimal big-endian TIFF EXIF APP1 payload containing Orientation + secret GPS/camera text.
+	var tiff bytes.Buffer
+	tiff.WriteString("Exif\x00\x00")
+	tiff.WriteString("MM")
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(42))
+	_ = binary.Write(&tiff, binary.BigEndian, uint32(8))
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(1))       // 1 IFD entry
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(0x0112))  // Orientation
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(3))       // SHORT
+	_ = binary.Write(&tiff, binary.BigEndian, uint32(1))       // count=1
+	_ = binary.Write(&tiff, binary.BigEndian, orientation)     // value
+	_ = binary.Write(&tiff, binary.BigEndian, uint16(0))       // padding
+	_ = binary.Write(&tiff, binary.BigEndian, uint32(0))       // next IFD
+	tiff.WriteString(secret)                                   // simulated GPS/make payload
+
+	var out bytes.Buffer
+	out.Write(raw[:2]) // SOI
+	// Insert APP1 EXIF segment
+	out.Write([]byte{0xFF, 0xE1})
+	_ = binary.Write(&out, binary.BigEndian, uint16(tiff.Len()+2))
+	out.Write(tiff.Bytes())
+	// Insert COM comment segment
+	comment := []byte("GPS:37.7749,-122.4194")
+	out.Write([]byte{0xFF, 0xFE})
+	_ = binary.Write(&out, binary.BigEndian, uint16(len(comment)+2))
+	out.Write(comment)
+	out.Write(raw[2:])
+	return out.Bytes()
+}
+
+func TestStripJPEGMetadataPreservesOrientationAndStripsGPS(t *testing.T) {
+	secret := "SECRET_CAMERA_GPS_COORDS_37_122"
+	src := buildTestJPEGWithEXIFAndComment(t, 6, secret)
+	if !bytes.Contains(src, []byte(secret)) {
+		t.Fatal("test fixture missing secret payload")
+	}
+	stripped, changed := stripJPEGMetadata(src)
+	if !changed {
+		t.Fatal("expected stripJPEGMetadata to modify JPEG")
+	}
+	if bytes.Contains(stripped, []byte(secret)) {
+		t.Fatal("EXIF secret payload was not stripped")
+	}
+	if bytes.Contains(stripped, []byte("GPS:37.7749")) {
+		t.Fatal("JPEG COM comment was not stripped")
+	}
+	// Must remain a valid JPEG image
+	if _, err := jpeg.Decode(bytes.NewReader(stripped)); err != nil {
+		t.Fatalf("stripped JPEG failed to decode: %v", err)
+	}
+	// Orientation=6 must be preserved in minimal APP1 segment
+	idx := bytes.Index(stripped, []byte("Exif\x00\x00"))
+	if idx < 0 {
+		t.Fatal("expected minimal orientation-only EXIF APP1 segment")
+	}
+	if got := extractExifOrientation(stripped[idx:]); got != 6 {
+		t.Fatalf("expected preserved orientation 6, got %d", got)
+	}
+
+	// Orientation=1 (normal) should not inject any APP1 segment
+	normalSrc := buildTestJPEGWithEXIFAndComment(t, 1, secret)
+	normalStripped, changed := stripJPEGMetadata(normalSrc)
+	if !changed {
+		t.Fatal("expected normal JPEG to be stripped")
+	}
+	if bytes.Contains(normalStripped, []byte("Exif\x00\x00")) {
+		t.Fatal("expected no EXIF segment for orientation=1")
+	}
+}
+
+func TestClientIPRespectsTrustProxy(t *testing.T) {
+	// From a local reverse proxy peer (127.0.0.1):
+	proxyReq := httptest.NewRequest(http.MethodPost, "/api/login", nil)
+	proxyReq.RemoteAddr = "127.0.0.1:54321"
+	proxyReq.Header.Set("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
+	if got := clientIPWithProxy(proxyReq, false); got != "127.0.0.1" {
+		t.Fatalf("TrustProxy=false must ignore forwarded headers, got %q", got)
+	}
+	if got := clientIPWithProxy(proxyReq, true); got != "203.0.113.9" {
+		t.Fatalf("TrustProxy=true from local proxy must use first X-Forwarded-For IP, got %q", got)
+	}
+
+	// From a public peer: even with TrustProxy=true, spoofed headers are ignored.
+	publicReq := httptest.NewRequest(http.MethodPost, "/api/login", nil)
+	publicReq.RemoteAddr = "198.51.100.7:54321"
+	publicReq.Header.Set("X-Forwarded-For", "203.0.113.9")
+	if got := clientIPWithProxy(publicReq, true); got != "198.51.100.7" {
+		t.Fatalf("public peer must not spoof X-Forwarded-For, got %q", got)
+	}
+}
+
+func TestCSRFTokenDeterministicAndBoundToSession(t *testing.T) {
+	s := &Server{cfg: Config{EncryptionKey: bytes.Repeat([]byte{0x42}, 32)}}
+	t1 := s.csrfTokenForSession("session-hash-a")
+	t2 := s.csrfTokenForSession("session-hash-b")
+	if t1 == "" || len(t1) != 64 {
+		t.Fatalf("unexpected csrf token: %q", t1)
+	}
+	if t1 == t2 {
+		t.Fatal("different sessions must produce distinct CSRF tokens")
+	}
+	if t1 != s.csrfTokenForSession("session-hash-a") {
+		t.Fatal("same session must produce deterministic CSRF token")
+	}
+}
+
+func TestValidateLiveVideoHeader(t *testing.T) {
+	movHdr := []byte{0x00, 0x00, 0x00, 0x14, 'f', 't', 'y', 'p', 'q', 't', ' ', ' ', 0x00, 0x00, 0x00, 0x00}
+	ext, mime, ok := validateLiveVideoHeader("IMG_1234.MOV", movHdr)
+	if !ok || ext != "mov" || mime != "video/quicktime" {
+		t.Fatalf("expected valid MOV, got ext=%q mime=%q ok=%v", ext, mime, ok)
+	}
+	mp4Hdr := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0x00, 0x00, 0x02, 0x00}
+	ext, mime, ok = validateLiveVideoHeader("IMG_1234.MP4", mp4Hdr)
+	if !ok || ext != "mp4" || mime != "video/mp4" {
+		t.Fatalf("expected valid MP4, got ext=%q mime=%q ok=%v", ext, mime, ok)
+	}
+	if _, _, ok := validateLiveVideoHeader("bad.mov", []byte("not-a-video-file")); ok {
+		t.Fatal("fake video header should be rejected")
+	}
+	if _, _, ok := validateLiveVideoHeader("evil.exe", movHdr); ok {
+		t.Fatal("non-video extension should be rejected")
+	}
+}
+
+func TestGzipMiddlewareSelectiveCompression(t *testing.T) {
+	reqAPI := httptest.NewRequest(http.MethodPost, "/api/images/list", nil)
+	reqAPI.Header.Set("Accept-Encoding", "gzip")
+	if !shouldGzipRequest(reqAPI) {
+		t.Fatal("expected /api/ request with Accept-Encoding: gzip to be compressed")
+	}
+	for _, p := range []string{"/i/test.jpg", "/v/test.mov", "/t/test.jpg", "/api/skins/export"} {
+		r := httptest.NewRequest(http.MethodGet, p, nil)
+		r.Header.Set("Accept-Encoding", "gzip")
+		if shouldGzipRequest(r) {
+			t.Fatalf("path %s should not be gzipped", p)
+		}
+	}
+
+	payload := strings.Repeat(`{"ok":true,"data":"hello world"}`, 20)
+	rec := httptest.NewRecorder()
+	gz := gzip.NewWriter(rec)
+	gw := &gzipResponseWriter{ResponseWriter: rec, gz: gz}
+	gw.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(gw, payload)
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", rec.Header().Get("Content-Encoding"))
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := io.ReadAll(zr)
+	zr.Close()
+	if err != nil || string(decoded) != payload {
+		t.Fatalf("gzip decoded body mismatch: err=%v", err)
+	}
+}

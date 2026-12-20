@@ -14,6 +14,7 @@ import (
 type serverSettings struct {
 	TrashRetentionDays    int    `json:"trash_retention_days"`
 	DedupeMode            string `json:"dedupe_mode"`
+	StripEXIF             bool   `json:"strip_exif"`
 	HotlinkAllowlist      string `json:"hotlink_allowlist"`
 	CustomCopyTemplate    string `json:"custom_copy_template"`
 	PublicGalleryEnabled  bool   `json:"public_gallery_enabled"`
@@ -29,6 +30,7 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 	cfg := serverSettings{
 		TrashRetentionDays:    30,
 		DedupeMode:            "off",
+		StripEXIF:             true,
 		HotlinkAllowlist:      "",
 		CustomCopyTemplate:    "![{alt}]({url})",
 		PublicGalleryEnabled:  false,
@@ -56,6 +58,8 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 			if v == "off" || v == "reuse" {
 				cfg.DedupeMode = v
 			}
+		case "strip_exif":
+			cfg.StripEXIF = v != "false"
 		case "hotlink_allowlist":
 			cfg.HotlinkAllowlist = v
 		case "custom_copy_template":
@@ -96,6 +100,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		TrashRetentionDays    *int    `json:"trash_retention_days"`
 		DedupeMode            *string `json:"dedupe_mode"`
+		StripEXIF             *bool   `json:"strip_exif"`
 		HotlinkAllowlist      *string `json:"hotlink_allowlist"`
 		CustomCopyTemplate    *string `json:"custom_copy_template"`
 		PublicGalleryEnabled  *bool   `json:"public_gallery_enabled"`
@@ -124,6 +129,15 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 			return problem(400, "invalid_dedupe_mode", "去重策略仅支持 off 或 reuse")
 		}
 		if err := s.setSetting(r.Context(), "dedupe_mode", mode); err != nil {
+			return err
+		}
+	}
+	if req.StripEXIF != nil {
+		val := "false"
+		if *req.StripEXIF {
+			val = "true"
+		}
+		if err := s.setSetting(r.Context(), "strip_exif", val); err != nil {
 			return err
 		}
 	}
@@ -313,12 +327,13 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	settings := s.loadSettings(ctx)
 	albums := []map[string]any{}
-	if rows, err := s.db.Query(ctx, "SELECT id, name, created_at FROM albums ORDER BY created_at"); err == nil {
+	if rows, err := s.db.Query(ctx, "SELECT id, name, is_public, created_at FROM albums ORDER BY created_at"); err == nil {
 		for rows.Next() {
 			var id, name string
+			var isPublic bool
 			var created time.Time
-			if rows.Scan(&id, &name, &created) == nil {
-				albums = append(albums, map[string]any{"id": id, "name": name, "created_at": created})
+			if rows.Scan(&id, &name, &isPublic, &created) == nil {
+				albums = append(albums, map[string]any{"id": id, "name": name, "is_public": isPublic, "created_at": created})
 			}
 		}
 		rows.Close()
@@ -336,20 +351,21 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 		rows.Close()
 	}
 	images := []map[string]any{}
-	if rows, err := s.db.Query(ctx, "SELECT id, storage_id, album_id, object_key, filename, alt, tags, mime, extension, size, width, height, sha256, state, created_at, deleted_at FROM images ORDER BY created_at DESC"); err == nil {
+	if rows, err := s.db.Query(ctx, "SELECT id, storage_id, album_id, object_key, filename, alt, tags, mime, extension, size, width, height, sha256, state, live_video_key, live_video_mime, live_video_size, created_at, deleted_at FROM images ORDER BY created_at DESC"); err == nil {
 		for rows.Next() {
-			var id, storageID, key, filename, alt, mime, ext, sha, state string
+			var id, storageID, key, filename, alt, mime, ext, sha, state, liveKey, liveMime string
 			var albumID *string
 			var tags []string
-			var size int64
+			var size, liveSize int64
 			var width, height int
 			var created time.Time
 			var deleted *time.Time
-			if rows.Scan(&id, &storageID, &albumID, &key, &filename, &alt, &tags, &mime, &ext, &size, &width, &height, &sha, &state, &created, &deleted) == nil {
+			if rows.Scan(&id, &storageID, &albumID, &key, &filename, &alt, &tags, &mime, &ext, &size, &width, &height, &sha, &state, &liveKey, &liveMime, &liveSize, &created, &deleted) == nil {
 				images = append(images, map[string]any{
 					"id": id, "storage_id": storageID, "album_id": albumID, "object_key": key,
 					"filename": filename, "alt": alt, "tags": tags, "mime": mime, "extension": ext,
 					"size": size, "width": width, "height": height, "sha256": sha, "state": state,
+					"live_video_key": liveKey, "live_video_mime": liveMime, "live_video_size": liveSize,
 					"created_at": created, "deleted_at": deleted,
 				})
 			}
@@ -379,14 +395,29 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 		}
 		rows.Close()
 	}
+	spaThemeConfigs := map[string]any{}
+	if rows, err := s.db.Query(ctx, "SELECT short, config FROM spa_theme_configs ORDER BY short"); err == nil {
+		for rows.Next() {
+			var short string
+			var raw []byte
+			if rows.Scan(&short, &raw) == nil {
+				var cfg map[string]any
+				if json.Unmarshal(raw, &cfg) == nil {
+					spaThemeConfigs[short] = cfg
+				}
+			}
+		}
+		rows.Close()
+	}
 	payload := map[string]any{
-		"exported_at": time.Now().UTC(),
-		"version":     AppVersion,
-		"settings":    settings,
-		"storages":    storages,
-		"albums":      albums,
-		"skins":       skins,
-		"images":      images,
+		"exported_at":       time.Now().UTC(),
+		"version":           AppVersion,
+		"settings":          settings,
+		"storages":          storages,
+		"albums":            albums,
+		"skins":             skins,
+		"spa_theme_configs": spaThemeConfigs,
+		"images":            images,
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="picdock-metadata-backup.json"`)

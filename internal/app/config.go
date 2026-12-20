@@ -20,10 +20,11 @@ type Config struct {
 	EncryptionKey  []byte
 	MaxUploadBytes int64
 	SecureCookie   bool
+	TrustProxy     bool
 }
 
 func LoadConfig() (Config, error) {
-	c := Config{Addr: env("LISTEN_ADDR", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), PublicURL: strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/"), UploadDir: env("UPLOAD_DIR", "./data/uploads"), AdminUser: env("ADMIN_USERNAME", "admin"), AdminPassword: os.Getenv("ADMIN_PASSWORD")}
+	c := Config{Addr: env("LISTEN_ADDR", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"), PublicURL: strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/"), UploadDir: env("UPLOAD_DIR", "./data/uploads"), AdminUser: env("ADMIN_USERNAME", "admin"), AdminPassword: os.Getenv("ADMIN_PASSWORD"), TrustProxy: strings.EqualFold(env("TRUST_PROXY", "false"), "true")}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")
 	}

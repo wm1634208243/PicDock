@@ -52,6 +52,7 @@ const form = reactive({
   dedupe_mode: "off",
   hotlink_allowlist: "",
   custom_copy_template: "![{alt}]({url})",
+  strip_exif: true,
 });
 
 watch(
@@ -62,6 +63,7 @@ watch(
     form.dedupe_mode = val.dedupe_mode || "off";
     form.hotlink_allowlist = val.hotlink_allowlist || "";
     form.custom_copy_template = val.custom_copy_template || "![{alt}]({url})";
+    form.strip_exif = val.strip_exif !== false;
   },
   { immediate: true, deep: true },
 );
@@ -90,6 +92,7 @@ async function saveServerSettings() {
       dedupe_mode: form.dedupe_mode,
       hotlink_allowlist: form.hotlink_allowlist,
       custom_copy_template: form.custom_copy_template,
+      strip_exif: Boolean(form.strip_exif),
     });
     emit("settings-updated", data);
     emit("notify", "服务端设置已保存");
@@ -386,6 +389,16 @@ async function saveServerSettings() {
         ></textarea>
         <span class="field-help">空 Referer（如浏览器直接打开直链）默认放行；本站点 <code>PUBLIC_URL</code> 域名始终放行。</span>
       </label>
+      <div class="setting-row" style="padding: 8px 0">
+        <div class="setting-info">
+          <strong>上传时自动清除 JPEG EXIF/GPS 隐私元数据</strong>
+          <span>无损剥离手机照片中的 GPS 经纬度、相机型号与拍摄信息，同时自动保留方向（Orientation）标签避免竖拍照片倒转。</span>
+        </div>
+        <label class="inline-check">
+          <input v-model="form.strip_exif" type="checkbox" />
+          <span>{{ form.strip_exif ? "已开启" : "已关闭" }}</span>
+        </label>
+      </div>
       <div>
         <button type="submit" class="btn btn-primary" :disabled="saving">
           <LoaderCircle v-if="saving" :size="15" class="spin" />

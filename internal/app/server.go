@@ -1,6 +1,7 @@
 package app
 
 import (
+	"compress/gzip"
 	"container/list"
 	"context"
 	"crypto/aes"
@@ -53,16 +54,19 @@ type Server struct {
 }
 
 type cachedImage struct {
-	storageID string
-	key       string
-	mime      string
-	extension string
-	size      int64
-	width     int
-	height    int
-	sha256    string
-	created   time.Time
-	expires   time.Time
+	storageID     string
+	key           string
+	mime          string
+	extension     string
+	size          int64
+	width         int
+	height        int
+	sha256        string
+	liveVideoKey  string
+	liveVideoMime string
+	liveVideoSize int64
+	created       time.Time
+	expires       time.Time
 }
 
 type cachedStorage struct {
@@ -252,7 +256,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/spa-themes/activate", s.wrap(s.admin(s.activateSPATheme)))
 	mux.HandleFunc("POST /api/spa-themes/settings", s.wrap(s.admin(s.saveSPAThemeSettings)))
 	mux.HandleFunc("POST /api/spa-themes/delete", s.wrap(s.admin(s.deleteSPATheme)))
-	mux.HandleFunc("GET /api/spa-themes/preview/{short}/{path...}", s.wrap(s.serveSPAThemePreview))
+	mux.HandleFunc("GET /api/spa-themes/preview/{short}/{path...}", s.wrap(s.admin(s.serveSPAThemePreview)))
 	mux.HandleFunc("GET /api/spa-themes/template", s.wrap(s.admin(s.downloadSPAThemeTemplate)))
 	mux.HandleFunc("GET /api/guide/picgo-plugin", s.wrap(s.admin(s.downloadPicGoPlugin)))
 	mux.HandleFunc("GET /api/docs/theme-development", s.wrap(s.admin(s.serveThemeDocs)))
@@ -264,6 +268,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/system/export", s.wrap(s.admin(s.exportMetadata)))
 	mux.HandleFunc("GET /i/{file}", s.wrap(s.serveImage))
 	mux.HandleFunc("GET /t/{file}", s.wrap(s.serveThumbnail))
+	mux.HandleFunc("GET /v/{file}", s.wrap(s.serveLiveVideo))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, problem(404, "not_found", "接口不存在"))
 	})
@@ -276,11 +281,78 @@ func (s *Server) Routes() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if s.cfg.SecureCookie {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		if strings.HasPrefix(r.URL.Path, "/admin") || strings.HasPrefix(r.URL.Path, "/api/") {
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: http: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		}
+		if shouldGzipRequest(r) {
+			gz := gzip.NewWriter(w)
+			gw := &gzipResponseWriter{ResponseWriter: w, gz: gz}
+			defer func() {
+				if gw.wroteHeader && !gw.passThrough {
+					_ = gz.Close()
+				}
+			}()
+			mux.ServeHTTP(gw, r)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func shouldGzipRequest(r *http.Request) bool {
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		return false
+	}
+	p := r.URL.Path
+	if strings.HasPrefix(p, "/i/") || strings.HasPrefix(p, "/t/") || strings.HasPrefix(p, "/v/") || strings.HasPrefix(p, "/theme-assets/") {
+		return false
+	}
+	if p == "/api/skins/export" || p == "/api/spa-themes/template" || p == "/api/guide/picgo-plugin" || strings.HasPrefix(p, "/api/trash/preview/") || strings.HasPrefix(p, "/api/spa-themes/preview/") {
+		return false
+	}
+	return strings.HasPrefix(p, "/admin") || strings.HasPrefix(p, "/api/")
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	wroteHeader bool
+	passThrough bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || g.Header().Get("Content-Encoding") != "" {
+		g.passThrough = true
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	ct := strings.ToLower(g.Header().Get("Content-Type"))
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "video/") || strings.Contains(ct, "application/zip") {
+		g.passThrough = true
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.Header().Del("Content-Length")
+	g.Header().Set("Content-Encoding", "gzip")
+	g.Header().Add("Vary", "Accept-Encoding")
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.passThrough {
+		return g.ResponseWriter.Write(p)
+	}
+	return g.gz.Write(p)
 }
 
 func (s *Server) wrap(h handler) http.HandlerFunc {
@@ -346,5 +418,6 @@ func randomSecret() string {
 	}
 	return hex.EncodeToString(data)
 }
-func (s *Server) imageURL(id, ext string) string { return s.cfg.PublicURL + "/i/" + id + "." + ext }
-func validName(name string) bool                 { return strings.TrimSpace(name) != "" && len(name) <= 120 }
+func (s *Server) imageURL(id, ext string) string     { return s.cfg.PublicURL + "/i/" + id + "." + ext }
+func (s *Server) liveVideoURL(id, ext string) string { return s.cfg.PublicURL + "/v/" + id + "." + ext }
+func validName(name string) bool                     { return strings.TrimSpace(name) != "" && len(name) <= 120 }

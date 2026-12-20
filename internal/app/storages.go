@@ -417,9 +417,9 @@ func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, s
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var storageID, key, mime string
-	var size int64
-	err = tx.QueryRow(ctx, "SELECT storage_id, object_key, mime, size FROM images WHERE id=$1 AND state='ready' FOR UPDATE", id).Scan(&storageID, &key, &mime, &size)
+	var storageID, key, mime, liveKey, liveMime string
+	var size, liveSize int64
+	err = tx.QueryRow(ctx, "SELECT storage_id, object_key, mime, size, live_video_key, live_video_mime, live_video_size FROM images WHERE id=$1 AND state='ready' FOR UPDATE", id).Scan(&storageID, &key, &mime, &size, &liveKey, &liveMime, &liveSize)
 	if errors.Is(err, pgx.ErrNoRows) || storageID != srcID {
 		return tx.Commit(ctx)
 	}
@@ -436,8 +436,25 @@ func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, s
 		_ = dst.Delete(context.Background(), key)
 		return problem(502, "migration_write_failed", "写入目标存储失败，迁移已中止。")
 	}
+	if liveKey != "" {
+		liveReader, openErr := src.Open(ctx, liveKey)
+		if openErr != nil {
+			_ = dst.Delete(context.Background(), key)
+			return problem(502, "migration_read_failed", "从源存储读取实况视频失败，迁移已中止。")
+		}
+		livePutErr := dst.Put(ctx, liveKey, liveReader, liveSize, liveMime)
+		liveCloseErr := liveReader.Close()
+		if errors.Join(livePutErr, liveCloseErr) != nil {
+			_ = dst.Delete(context.Background(), key)
+			_ = dst.Delete(context.Background(), liveKey)
+			return problem(502, "migration_write_failed", "写入目标存储实况视频失败，迁移已中止。")
+		}
+	}
 	if _, err = tx.Exec(ctx, "UPDATE images SET storage_id=$1 WHERE id=$2", dstID, id); err != nil {
 		_ = dst.Delete(context.Background(), key)
+		if liveKey != "" {
+			_ = dst.Delete(context.Background(), liveKey)
+		}
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -446,6 +463,11 @@ func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, s
 	s.forgetImage(id)
 	if delErr := src.Delete(ctx, key); delErr != nil {
 		slog.Warn("source cleanup after migration failed", "image_id", id, "storage_id", srcID, "error", delErr)
+	}
+	if liveKey != "" {
+		if delErr := src.Delete(ctx, liveKey); delErr != nil {
+			slog.Warn("source live video cleanup after migration failed", "image_id", id, "storage_id", srcID, "error", delErr)
+		}
 	}
 	return nil
 }
