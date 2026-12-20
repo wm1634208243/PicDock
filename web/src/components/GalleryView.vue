@@ -21,6 +21,7 @@ import {
   api,
   buildCopyText,
   convertToWebP,
+  downloadBatchZip,
   formatBytes,
   formatDate,
   tryCopy,
@@ -241,6 +242,21 @@ function batchDelete() {
   );
 }
 
+const downloadingZip = ref(false);
+async function batchDownload() {
+  const ids = [...selectedIds.value];
+  if (!ids.length || downloadingZip.value) return;
+  downloadingZip.value = true;
+  try {
+    await downloadBatchZip(ids);
+    emit("notify", `已开始打包下载 ${ids.length} 张图片`);
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    downloadingZip.value = false;
+  }
+}
+
 function isLiveVideoFile(file) {
   if (!file) return false;
   if (file.type === "video/quicktime" || file.type === "video/mp4") return true;
@@ -267,7 +283,7 @@ async function uploadSingleItem(item) {
   item.duplicate = false;
   try {
     let fileToSend = item.rawFile;
-    if (prefs.autoWebP) {
+    if (prefs.autoWebP && !item.liveVideo) {
       fileToSend = await convertToWebP(fileToSend, prefs.webpQuality / 100);
       item.name = fileToSend.name;
     }
@@ -680,6 +696,9 @@ onUnmounted(() => {
         <option v-for="a in albums" :key="a.id" :value="a.id">移至：{{ a.name }}</option>
       </select>
       <button type="button" class="btn btn-secondary btn-sm" @click="batchMoveAlbum">移动</button>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="downloadingZip" @click="batchDownload">
+        {{ downloadingZip ? "打包中…" : "打包下载 ZIP" }}
+      </button>
       <button type="button" class="btn btn-danger-outline btn-sm" @click="batchDelete">
         <Trash2 :size="14" />移入回收站
       </button>

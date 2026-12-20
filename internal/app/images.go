@@ -1,11 +1,12 @@
 package app
 
 import (
-	"bytes"
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html"
 	"image"
 	"image/draw"
@@ -28,6 +29,8 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
+
+const maxThumbnailPixels = 25_000_000
 
 type imageView struct {
 	ID            string     `json:"id"`
@@ -205,29 +208,54 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 	uploadSize := file.Size
 	var sum string
 	if format == "jpeg" {
-		raw, readErr := io.ReadAll(io.LimitReader(reader, s.cfg.MaxUploadBytes+1))
-		if readErr != nil {
-			return readErr
-		}
-		// Auto-detect Android Motion Photos (Pixel, Xiaomi, Samsung, OPPO, vivo, etc.)
+		stillSize := file.Size
+		// Auto-detect Android Motion Photos (Pixel, Xiaomi, Samsung, OPPO, vivo, etc.) in O(64 KiB) RAM.
 		if liveReader == nil {
-			if still, mp4, isMotion := extractAndroidMotionPhoto(raw); isMotion {
-				raw = still
-				liveReader = bytes.NewReader(mp4)
-				liveSize = int64(len(mp4))
+			if stillEnd, mp4Start, mp4Size, isMotion := extractAndroidMotionPhotoSeeker(reader, file.Size); isMotion {
+				stillSize = stillEnd
+				liveReader = io.NewSectionReader(reader, mp4Start, mp4Size)
+				liveSize = mp4Size
 				liveExt = "mp4"
 				liveMime = "video/mp4"
 			}
 		}
+		stillSection := io.NewSectionReader(reader, 0, stillSize)
+		var strippedFile *os.File
 		if settings.StripEXIF {
-			if stripped, changed := stripJPEGMetadata(raw); changed {
-				raw = stripped
+			tmp, tmpErr := os.CreateTemp("", "picdock-strip-*.jpg")
+			if tmpErr == nil {
+				hash := sha256.New()
+				written, changed, stripErr := stripJPEGMetadataStream(stillSection, io.MultiWriter(tmp, hash))
+				if stripErr == nil && changed && written > 0 {
+					if _, seekErr := tmp.Seek(0, io.SeekStart); seekErr == nil {
+						strippedFile = tmp
+						defer func() {
+							_ = strippedFile.Close()
+							_ = os.Remove(strippedFile.Name())
+						}()
+						uploadReader = strippedFile
+						uploadSize = written
+						sum = hex.EncodeToString(hash.Sum(nil))
+					} else {
+						_ = tmp.Close()
+						_ = os.Remove(tmp.Name())
+					}
+				} else {
+					_ = tmp.Close()
+					_ = os.Remove(tmp.Name())
+				}
 			}
 		}
-		digest := sha256.Sum256(raw)
-		sum = hex.EncodeToString(digest[:])
-		uploadSize = int64(len(raw))
-		uploadReader = bytes.NewReader(raw)
+		if strippedFile == nil {
+			stillSection = io.NewSectionReader(reader, 0, stillSize)
+			hash := sha256.New()
+			if _, err = io.Copy(hash, stillSection); err != nil {
+				return err
+			}
+			sum = hex.EncodeToString(hash.Sum(nil))
+			uploadSize = stillSize
+			uploadReader = io.NewSectionReader(reader, 0, stillSize)
+		}
 	} else {
 		hash := sha256.New()
 		if _, err = io.Copy(hash, reader); err != nil {
@@ -422,9 +450,13 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	if len(req.Search) > 255 {
 		return problem(400, "invalid_search", "搜索关键字过长")
 	}
-	like := "%" + req.Search + "%"
-	args := []any{like}
-	filter := ` WHERE i.state='ready' AND (i.filename ILIKE $1 OR i.alt ILIKE $1 OR array_to_string(i.tags, ',') ILIKE $1)`
+	args := []any{}
+	filter := ` WHERE i.state='ready'`
+	if search := strings.TrimSpace(req.Search); search != "" {
+		args = append(args, "%"+search+"%")
+		p := "$" + strconv.Itoa(len(args))
+		filter += ` AND (i.filename ILIKE ` + p + ` OR i.alt ILIKE ` + p + ` OR EXISTS (SELECT 1 FROM unnest(i.tags) AS t WHERE t ILIKE ` + p + `))`
+	}
 	if req.Trashed {
 		filter += ` AND i.deleted_at IS NOT NULL`
 	} else {
@@ -441,8 +473,8 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 		filter += ` AND i.album_id=$` + strconv.Itoa(len(args))
 	}
 	if tag := strings.TrimSpace(req.Tag); tag != "" {
-		args = append(args, tag)
-		filter += ` AND $` + strconv.Itoa(len(args)) + ` = ANY(i.tags)`
+		args = append(args, []string{tag})
+		filter += ` AND i.tags @> $` + strconv.Itoa(len(args)) + `::text[]`
 	}
 	if req.Format != "" {
 		fmtVal := strings.ToLower(strings.TrimSpace(req.Format))
@@ -593,6 +625,103 @@ func (s *Server) batchAlbumImages(w http.ResponseWriter, r *http.Request) error 
 	return respond(w, 200, map[string]any{"updated": tag.RowsAffected()})
 }
 
+func (s *Server) batchDownloadImages(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	rows, err := s.db.Query(r.Context(), `
+SELECT id, storage_id, object_key, filename, extension, live_video_key
+FROM images
+WHERE id = ANY($1::uuid[]) AND state='ready' AND deleted_at IS NULL
+ORDER BY created_at DESC`, req.IDs)
+	if err != nil {
+		return err
+	}
+	type dlItem struct {
+		id, storageID, key, filename, ext, liveKey string
+	}
+	var items []dlItem
+	for rows.Next() {
+		var it dlItem
+		if err := rows.Scan(&it.id, &it.storageID, &it.key, &it.filename, &it.ext, &it.liveKey); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	if len(items) == 0 {
+		return problem(404, "image_not_found", "未找到可下载的图片")
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="picdock-images.zip"`)
+	w.Header().Set("Cache-Control", "no-store")
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+
+	usedNames := map[string]int{}
+	uniqueZipName := func(raw, fallbackExt string) string {
+		base := path.Base(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"))
+		if base == "" || base == "." || base == "/" {
+			base = "image." + fallbackExt
+		}
+		if path.Ext(base) == "" && fallbackExt != "" {
+			base += "." + fallbackExt
+		}
+		key := strings.ToLower(base)
+		if n := usedNames[key]; n > 0 {
+			ext := path.Ext(base)
+			stem := strings.TrimSuffix(base, ext)
+			base = fmt.Sprintf("%s (%d)%s", stem, n+1, ext)
+		}
+		usedNames[key]++
+		return base
+	}
+
+	writeZipEntry := func(name string, src io.Reader) error {
+		hdr := &zip.FileHeader{Name: name, Method: zip.Store, Modified: time.Now().UTC()}
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(fw, src)
+		return err
+	}
+
+	for _, it := range items {
+		_, b, err := s.storageAndBackend(r.Context(), it.storageID)
+		if err != nil {
+			continue
+		}
+		obj, err := b.Open(r.Context(), it.key)
+		if err != nil {
+			continue
+		}
+		entryName := uniqueZipName(it.filename, it.ext)
+		_ = writeZipEntry(entryName, obj)
+		_ = obj.Close()
+
+		if it.liveKey != "" {
+			if liveObj, err := b.Open(r.Context(), it.liveKey); err == nil {
+				liveExt := strings.TrimPrefix(strings.ToLower(path.Ext(it.liveKey)), ".")
+				if liveExt == "" {
+					liveExt = "mov"
+				}
+				stem := strings.TrimSuffix(entryName, path.Ext(entryName))
+				_ = writeZipEntry(uniqueZipName(stem+"."+liveExt, liveExt), liveObj)
+				_ = liveObj.Close()
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Server) softDeleteIDs(ctx context.Context, ids []string) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
@@ -604,6 +733,7 @@ func (s *Server) softDeleteIDs(ctx context.Context, ids []string) (int64, error)
 	for _, id := range ids {
 		s.forgetImage(id)
 		_ = os.Remove(s.thumbnailPath(id))
+		s.removeLiveCache(id)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -691,6 +821,7 @@ func (s *Server) purgeImages(w http.ResponseWriter, r *http.Request) error {
 		}
 		purged++
 	}
+	s.recordAudit(r.Context(), r, s.sessionUsername(r), "images_purged", "trash", "count="+strconv.Itoa(purged))
 	return respond(w, 200, map[string]any{"purged": purged})
 }
 
@@ -725,6 +856,7 @@ func (s *Server) emptyTrash(w http.ResponseWriter, r *http.Request) error {
 			purged++
 		}
 	}
+	s.recordAudit(r.Context(), r, s.sessionUsername(r), "trash_emptied", "trash", "count="+strconv.Itoa(purged))
 	return respond(w, 200, map[string]any{"purged": purged})
 }
 
@@ -772,7 +904,7 @@ func (s *Server) serveTrashPreview(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	full := r.URL.Query().Get("full") == "1"
-	if !full && int64(entry.width)*int64(entry.height) <= 40_000_000 {
+	if !full && int64(entry.width)*int64(entry.height) <= maxThumbnailPixels {
 		cachePath := s.trashThumbnailPath(id)
 		if _, statErr := os.Stat(cachePath); errors.Is(statErr, os.ErrNotExist) {
 			select {
@@ -863,6 +995,7 @@ func (s *Server) removeImage(ctx context.Context, id string, staleOnly bool) err
 	s.forgetImage(id)
 	_ = os.Remove(s.thumbnailPath(id))
 	_ = os.Remove(s.trashThumbnailPath(id))
+	s.removeLiveCache(id)
 	return nil
 }
 
@@ -904,7 +1037,7 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
 	}
 	etag := `"` + entry.sha256 + `"`
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("Cache-Control", s.publicMediaCacheHeader(r.Context()))
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(304)
 		return nil
@@ -917,8 +1050,8 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
 	defer obj.Close()
 	w.Header().Set("Content-Type", entry.mime)
 	w.Header().Set("Content-Disposition", `inline; filename="`+id+ext+`"`)
-	if f, ok := obj.(*os.File); ok {
-		http.ServeContent(w, r, file, entry.created, f)
+	if rs, ok := obj.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, file, entry.created, rs)
 		return nil
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(entry.size, 10))
@@ -969,9 +1102,22 @@ func (s *Server) serveLiveVideo(w http.ResponseWriter, r *http.Request) error {
 	}
 	etag := `"` + entry.sha256 + `-live"`
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("Cache-Control", s.publicMediaCacheHeader(r.Context()))
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+	mime := entry.liveVideoMime
+	if mime == "" {
+		mime = "video/quicktime"
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Disposition", `inline; filename="`+id+ext+`"`)
+	// If already cached locally (from a non-seekable remote backend like OSS/GitHub), serve directly with Range support.
+	cachePath := s.liveCachePath(id, ext)
+	if f, err := os.Open(cachePath); err == nil {
+		defer f.Close()
+		http.ServeContent(w, r, file, entry.created, f)
 		return nil
 	}
 	obj, err := b.Open(r.Context(), entry.liveVideoKey)
@@ -980,15 +1126,17 @@ func (s *Server) serveLiveVideo(w http.ResponseWriter, r *http.Request) error {
 		return problem(502, "live_video_unavailable", "存储暂时无法读取该实况视频")
 	}
 	defer obj.Close()
-	mime := entry.liveVideoMime
-	if mime == "" {
-		mime = "video/quicktime"
-	}
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Content-Disposition", `inline; filename="`+id+ext+`"`)
-	if f, ok := obj.(*os.File); ok {
-		http.ServeContent(w, r, file, entry.created, f)
+	if rs, ok := obj.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, file, entry.created, rs)
 		return nil
+	}
+	// Spool non-seekable remote backend (OSS/GitHub/Gitee) to local cache so iOS Safari Range requests work.
+	if err := s.cacheLiveVideoToDisk(obj, cachePath); err == nil {
+		if f, openErr := os.Open(cachePath); openErr == nil {
+			defer f.Close()
+			http.ServeContent(w, r, file, entry.created, f)
+			return nil
+		}
 	}
 	if entry.liveVideoSize > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(entry.liveVideoSize, 10))
@@ -1000,6 +1148,25 @@ func (s *Server) serveLiveVideo(w http.ResponseWriter, r *http.Request) error {
 		slog.Warn("live video response interrupted", "image_id", id, "error", err)
 	}
 	return nil
+}
+
+func (s *Server) cacheLiveVideoToDisk(src io.Reader, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".live-*.part")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := io.Copy(tmp, io.LimitReader(src, s.cfg.MaxUploadBytes+1)); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), target)
 }
 
 func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) error {
@@ -1027,7 +1194,7 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) error {
 	if ext != "."+entry.extension {
 		return problem(404, "image_not_found", "图片不存在")
 	}
-	if int64(entry.width)*int64(entry.height) > 40_000_000 {
+	if int64(entry.width)*int64(entry.height) > maxThumbnailPixels {
 		http.Redirect(w, r, s.imageURL(id, entry.extension), http.StatusTemporaryRedirect)
 		return nil
 	}
@@ -1057,7 +1224,7 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("Cache-Control", s.publicMediaCacheHeader(r.Context()))
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 	http.ServeFile(w, r, cachePath)
 	return nil
@@ -1095,6 +1262,7 @@ func (s *Server) createThumbnail(ctx context.Context, entry cachedImage, target 
 	resized := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(resized, resized.Bounds(), image.White, image.Point{}, draw.Src)
 	xdraw.ApproxBiLinear.Scale(resized, resized.Bounds(), source, source.Bounds(), draw.Over, nil)
+	source = nil // allow GC to reclaim full decoded frame before JPEG encoding
 	if err = os.MkdirAll(filepath.Dir(target), 0750); err != nil {
 		return err
 	}
@@ -1115,6 +1283,23 @@ func (s *Server) createThumbnail(ctx context.Context, entry cachedImage, target 
 		return err
 	}
 	return os.Rename(temporary.Name(), target)
+}
+
+func (s *Server) pruneLiveCache() {
+	dir := filepath.Join(s.cfg.UploadDir, ".thumbnails")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "live-") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 func (s *Server) CleanupLoop(ctx context.Context) {
@@ -1144,6 +1329,8 @@ func (s *Server) cleanup(parent context.Context) {
 	s.lastCleanupMu.Unlock()
 	s.flushStats(ctx)
 	s.pruneOldStats(ctx)
+	s.pruneLiveCache()
+	s.pruneOldAuditLogs(ctx)
 	_, _ = s.db.Exec(ctx, "DELETE FROM sessions WHERE expires_at<NOW()")
 	rows, err := s.db.Query(ctx, "SELECT id FROM images WHERE state IN ('pending','deleting') AND created_at<NOW()-INTERVAL '1 hour' LIMIT 100")
 	if err != nil {

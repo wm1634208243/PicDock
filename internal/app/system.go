@@ -15,6 +15,7 @@ type serverSettings struct {
 	TrashRetentionDays    int    `json:"trash_retention_days"`
 	DedupeMode            string `json:"dedupe_mode"`
 	StripEXIF             bool   `json:"strip_exif"`
+	ImageCacheSeconds     int    `json:"image_cache_seconds"`
 	HotlinkAllowlist      string `json:"hotlink_allowlist"`
 	CustomCopyTemplate    string `json:"custom_copy_template"`
 	PublicGalleryEnabled  bool   `json:"public_gallery_enabled"`
@@ -31,6 +32,7 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 		TrashRetentionDays:    30,
 		DedupeMode:            "off",
 		StripEXIF:             true,
+		ImageCacheSeconds:     300,
 		HotlinkAllowlist:      "",
 		CustomCopyTemplate:    "![{alt}]({url})",
 		PublicGalleryEnabled:  false,
@@ -60,6 +62,10 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 			}
 		case "strip_exif":
 			cfg.StripEXIF = v != "false"
+		case "image_cache_seconds":
+			if sec, err := strconv.Atoi(v); err == nil && sec >= 0 && sec <= 31536000 {
+				cfg.ImageCacheSeconds = sec
+			}
 		case "hotlink_allowlist":
 			cfg.HotlinkAllowlist = v
 		case "custom_copy_template":
@@ -101,6 +107,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 		TrashRetentionDays    *int    `json:"trash_retention_days"`
 		DedupeMode            *string `json:"dedupe_mode"`
 		StripEXIF             *bool   `json:"strip_exif"`
+		ImageCacheSeconds     *int    `json:"image_cache_seconds"`
 		HotlinkAllowlist      *string `json:"hotlink_allowlist"`
 		CustomCopyTemplate    *string `json:"custom_copy_template"`
 		PublicGalleryEnabled  *bool   `json:"public_gallery_enabled"`
@@ -140,6 +147,16 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 		if err := s.setSetting(r.Context(), "strip_exif", val); err != nil {
 			return err
 		}
+	}
+	if req.ImageCacheSeconds != nil {
+		sec := *req.ImageCacheSeconds
+		if sec < 0 || sec > 31536000 {
+			return problem(400, "invalid_cache_seconds", "直链缓存时长需为 0–31536000 秒（最长 1 年）")
+		}
+		if err := s.setSetting(r.Context(), "image_cache_seconds", strconv.Itoa(sec)); err != nil {
+			return err
+		}
+		s.invalidateSettingsCache()
 	}
 	if req.HotlinkAllowlist != nil {
 		list := strings.TrimSpace(*req.HotlinkAllowlist)
@@ -221,15 +238,19 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	if req.TrashRetentionDays != nil || req.DedupeMode != nil || req.StripEXIF != nil || req.ImageCacheSeconds != nil || req.HotlinkAllowlist != nil || req.PublicGalleryEnabled != nil {
+		s.recordAudit(r.Context(), r, s.sessionUsername(r), "settings_updated", "settings", "")
+	}
 	return respond(w, 200, s.loadSettings(r.Context()))
 }
 
-func (s *Server) hotlinkRules(ctx context.Context) []string {
+func (s *Server) ensureSettingsCache(ctx context.Context) ([]string, int) {
 	s.settingsCacheMu.RLock()
 	if s.settingsLoaded && time.Now().Before(s.settingsExpires) {
 		rules := s.hotlinkAllowlist
+		cacheSec := s.imageCacheSeconds
 		s.settingsCacheMu.RUnlock()
-		return rules
+		return rules, cacheSec
 	}
 	s.settingsCacheMu.RUnlock()
 	cfg := s.loadSettings(ctx)
@@ -244,10 +265,24 @@ func (s *Server) hotlinkRules(ctx context.Context) []string {
 	}
 	s.settingsCacheMu.Lock()
 	s.hotlinkAllowlist = rules
+	s.imageCacheSeconds = cfg.ImageCacheSeconds
 	s.settingsLoaded = true
 	s.settingsExpires = time.Now().Add(30 * time.Second)
 	s.settingsCacheMu.Unlock()
+	return rules, cfg.ImageCacheSeconds
+}
+
+func (s *Server) hotlinkRules(ctx context.Context) []string {
+	rules, _ := s.ensureSettingsCache(ctx)
 	return rules
+}
+
+func (s *Server) publicMediaCacheHeader(ctx context.Context) string {
+	_, sec := s.ensureSettingsCache(ctx)
+	if sec <= 0 {
+		return "public, no-cache"
+	}
+	return "public, max-age=" + strconv.Itoa(sec)
 }
 
 func (s *Server) checkHotlink(r *http.Request) error {
@@ -425,4 +460,267 @@ func (s *Server) exportMetadata(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Disposition", `attachment; filename="picdock-metadata-backup.json"`)
 	w.Header().Set("Cache-Control", "no-store")
 	return json.NewEncoder(w).Encode(payload)
+}
+
+func (s *Server) importMetadata(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 32*1024*1024)
+	var backup struct {
+		Settings *serverSettings `json:"settings"`
+		Albums   []struct {
+			ID        string    `json:"id"`
+			Name      string    `json:"name"`
+			IsPublic  bool      `json:"is_public"`
+			CreatedAt time.Time `json:"created_at"`
+		} `json:"albums"`
+		Skins []struct {
+			ID               string            `json:"id"`
+			Name             string            `json:"name"`
+			Description      string            `json:"description"`
+			Mode             string            `json:"mode"`
+			Author           string            `json:"author"`
+			Version          string            `json:"version"`
+			Preview          string            `json:"preview"`
+			Layout           string            `json:"layout"`
+			Density          string            `json:"density"`
+			Font             string            `json:"font"`
+			SurfaceStyle     string            `json:"surface_style"`
+			GalleryLayout    string            `json:"gallery_layout"`
+			NavStyle         string            `json:"nav_style"`
+			ControlShape     string            `json:"control_shape"`
+			Variables        map[string]string `json:"variables"`
+			Wallpaper        string            `json:"wallpaper"`
+			WallpaperBlur    int               `json:"wallpaper_blur"`
+			WallpaperOpacity int               `json:"wallpaper_opacity"`
+			CustomCSS        string            `json:"custom_css"`
+			ConfigSchema     []skinConfigField `json:"config_schema"`
+			ConfigValues     map[string]any    `json:"config_values"`
+		} `json:"skins"`
+		SPAThemeConfigs map[string]map[string]any `json:"spa_theme_configs"`
+		Images          []struct {
+			ID            string     `json:"id"`
+			StorageID     string     `json:"storage_id"`
+			AlbumID       *string    `json:"album_id"`
+			ObjectKey     string     `json:"object_key"`
+			Filename      string     `json:"filename"`
+			Alt           string     `json:"alt"`
+			Tags          []string   `json:"tags"`
+			MIME          string     `json:"mime"`
+			Extension     string     `json:"extension"`
+			Size          int64      `json:"size"`
+			Width         int        `json:"width"`
+			Height        int        `json:"height"`
+			SHA256        string     `json:"sha256"`
+			State         string     `json:"state"`
+			LiveVideoKey  string     `json:"live_video_key"`
+			LiveVideoMime string     `json:"live_video_mime"`
+			LiveVideoSize int64      `json:"live_video_size"`
+			CreatedAt     time.Time  `json:"created_at"`
+			DeletedAt     *time.Time `json:"deleted_at"`
+		} `json:"images"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&backup); err != nil {
+		return problem(400, "invalid_backup", "备份文件格式无效，请上传 PicDock 导出的 JSON 文件")
+	}
+
+	ctx := r.Context()
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	restoredSettings := 0
+	if backup.Settings != nil {
+		st := backup.Settings
+		setKV := func(k, v string) error {
+			_, err := tx.Exec(ctx, "INSERT INTO settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", k, v)
+			if err == nil {
+				restoredSettings++
+			}
+			return err
+		}
+		if st.TrashRetentionDays >= 0 && st.TrashRetentionDays <= 365 {
+			if err := setKV("trash_retention_days", strconv.Itoa(st.TrashRetentionDays)); err != nil {
+				return err
+			}
+		}
+		if st.DedupeMode == "off" || st.DedupeMode == "reuse" {
+			if err := setKV("dedupe_mode", st.DedupeMode); err != nil {
+				return err
+			}
+		}
+		if st.StripEXIF {
+			_ = setKV("strip_exif", "true")
+		} else {
+			_ = setKV("strip_exif", "false")
+		}
+		if st.ImageCacheSeconds >= 0 && st.ImageCacheSeconds <= 31536000 {
+			_ = setKV("image_cache_seconds", strconv.Itoa(st.ImageCacheSeconds))
+		}
+		if len(st.HotlinkAllowlist) <= 2000 {
+			_ = setKV("hotlink_allowlist", strings.TrimSpace(st.HotlinkAllowlist))
+		}
+		if tpl := strings.TrimSpace(st.CustomCopyTemplate); tpl != "" && len(tpl) <= 500 {
+			_ = setKV("custom_copy_template", tpl)
+		}
+		if st.PublicGalleryEnabled {
+			_ = setKV("public_gallery_enabled", "true")
+		} else {
+			_ = setKV("public_gallery_enabled", "false")
+		}
+		if st.PublicGalleryScope == "albums" || st.PublicGalleryScope == "all" {
+			_ = setKV("public_gallery_scope", st.PublicGalleryScope)
+		}
+		if t := strings.TrimSpace(st.PublicGalleryTitle); t != "" && len(t) <= 120 {
+			_ = setKV("public_gallery_title", t)
+		}
+		if len(st.PublicGallerySubtitle) <= 240 {
+			_ = setKV("public_gallery_subtitle", strings.TrimSpace(st.PublicGallerySubtitle))
+		}
+		if len(st.PublicCustomHead) <= 8192 {
+			_ = setKV("public_custom_head", st.PublicCustomHead)
+		}
+		if len(st.PublicCustomBody) <= 8192 {
+			_ = setKV("public_custom_body", st.PublicCustomBody)
+		}
+	}
+
+	validAlbums := map[string]bool{}
+	restoredAlbums := 0
+	for _, a := range backup.Albums {
+		if parseID(a.ID) != nil || !validName(a.Name) {
+			continue
+		}
+		created := a.CreatedAt
+		if created.IsZero() {
+			created = time.Now().UTC()
+		}
+		tag, err := tx.Exec(ctx, `
+INSERT INTO albums(id, name, is_public, created_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO UPDATE SET is_public = EXCLUDED.is_public`, a.ID, strings.TrimSpace(a.Name), a.IsPublic, created)
+		if err == nil {
+			validAlbums[a.ID] = true
+			if tag.RowsAffected() > 0 {
+				restoredAlbums++
+			}
+		}
+	}
+	// Also include already-existing album IDs.
+	if rows, err := tx.Query(ctx, "SELECT id FROM albums"); err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				validAlbums[id] = true
+			}
+		}
+		rows.Close()
+	}
+
+	restoredSkins := 0
+	for _, sk := range backup.Skins {
+		id := strings.ToLower(strings.TrimSpace(sk.ID))
+		if !skinIDPattern.MatchString(id) || !validName(sk.Name) || (sk.Mode != "light" && sk.Mode != "dark") {
+			continue
+		}
+		p := skinPayload{
+			Author: sk.Author, Version: sk.Version, Preview: sk.Preview,
+			Layout: sk.Layout, Density: sk.Density, Font: sk.Font, SurfaceStyle: sk.SurfaceStyle,
+			GalleryLayout: sk.GalleryLayout, NavStyle: sk.NavStyle, ControlShape: sk.ControlShape,
+			Variables: sk.Variables, Wallpaper: sk.Wallpaper,
+			WallpaperBlur: sk.WallpaperBlur, WallpaperOpacity: sk.WallpaperOpacity,
+			CustomCSS: sk.CustomCSS, ConfigSchema: sk.ConfigSchema, ConfigValues: sk.ConfigValues,
+		}
+		raw, err := json.Marshal(p)
+		if err != nil {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO skins(id, name, description, mode, payload, updated_at) VALUES ($1, $2, $3, $4, $5, NOW())
+ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, description=EXCLUDED.description, mode=EXCLUDED.mode, payload=EXCLUDED.payload, updated_at=NOW()`,
+			id, strings.TrimSpace(sk.Name), sk.Description, sk.Mode, raw); err == nil {
+			restoredSkins++
+		}
+	}
+
+	restoredSPAConfigs := 0
+	for short, cfg := range backup.SPAThemeConfigs {
+		sID := strings.ToLower(strings.TrimSpace(short))
+		if sID != "default" && !skinIDPattern.MatchString(sID) {
+			continue
+		}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+INSERT INTO spa_theme_configs(short, config, updated_at) VALUES ($1, $2, NOW())
+ON CONFLICT (short) DO UPDATE SET config=EXCLUDED.config, updated_at=NOW()`, sID, raw); err == nil {
+			restoredSPAConfigs++
+		}
+	}
+
+	// Only restore images whose storage_id exists in the current instance.
+	existingStorages := map[string]bool{}
+	if rows, err := tx.Query(ctx, "SELECT id FROM storages"); err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				existingStorages[id] = true
+			}
+		}
+		rows.Close()
+	}
+
+	restoredImages := 0
+	skippedImages := 0
+	for _, img := range backup.Images {
+		if parseID(img.ID) != nil || !existingStorages[img.StorageID] || img.ObjectKey == "" || img.Size <= 0 {
+			skippedImages++
+			continue
+		}
+		var albumPtr *string
+		if img.AlbumID != nil && validAlbums[*img.AlbumID] {
+			albumPtr = img.AlbumID
+		}
+		state := img.State
+		if state != "ready" {
+			state = "ready"
+		}
+		created := img.CreatedAt
+		if created.IsZero() {
+			created = time.Now().UTC()
+		}
+		tags := normalizeTags(img.Tags)
+		if _, err := tx.Exec(ctx, `
+INSERT INTO images(id, storage_id, album_id, object_key, filename, alt, tags, mime, extension, size, width, height, sha256, state, live_video_key, live_video_mime, live_video_size, created_at, deleted_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+ON CONFLICT (id) DO UPDATE SET
+  filename = EXCLUDED.filename,
+  alt = EXCLUDED.alt,
+  tags = EXCLUDED.tags,
+  album_id = EXCLUDED.album_id,
+  deleted_at = EXCLUDED.deleted_at`,
+			img.ID, img.StorageID, albumPtr, img.ObjectKey, img.Filename, img.Alt, tags,
+			img.MIME, img.Extension, img.Size, img.Width, img.Height, img.SHA256, state,
+			img.LiveVideoKey, img.LiveVideoMime, img.LiveVideoSize, created, img.DeletedAt); err == nil {
+			restoredImages++
+		} else {
+			skippedImages++
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.invalidateSettingsCache()
+	s.recordAudit(ctx, r, s.sessionUsername(r), "metadata_imported", "backup",
+		"albums="+strconv.Itoa(restoredAlbums)+" images="+strconv.Itoa(restoredImages))
+	return respond(w, 200, map[string]any{
+		"settings":          restoredSettings,
+		"albums":            restoredAlbums,
+		"skins":             restoredSkins,
+		"spa_theme_configs": restoredSPAConfigs,
+		"images":            restoredImages,
+		"skipped_images":    skippedImages,
+	})
 }

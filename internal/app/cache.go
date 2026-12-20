@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -97,6 +98,22 @@ func (s *Server) thumbnailPath(id string) string {
 
 func (s *Server) trashThumbnailPath(id string) string {
 	return filepath.Join(s.cfg.UploadDir, ".thumbnails", "trash-"+id+".jpg")
+}
+
+func (s *Server) liveCachePath(id, ext string) string {
+	if ext == "" {
+		ext = ".mov"
+	}
+	if ext[0] != '.' {
+		ext = "." + ext
+	}
+	return filepath.Join(s.cfg.UploadDir, ".thumbnails", "live-"+id+ext)
+}
+
+func (s *Server) removeLiveCache(id string) {
+	for _, ext := range []string{".mov", ".mp4", ".m4v", ".qt"} {
+		_ = os.Remove(s.liveCachePath(id, ext))
+	}
 }
 
 func (s *Server) invalidateSettingsCache() {

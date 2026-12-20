@@ -6,16 +6,26 @@ import { prefs, setPref, THEME_OPTIONS } from "../lib/prefs.js";
 import { api } from "../lib/api.js";
 
 const emit = defineEmits(["authenticated", "notify"]);
-const form = reactive({ username: "admin", password: "" });
+const form = reactive({ username: "admin", password: "", totp_code: "" });
+const needTotp = ref(false);
 const busy = ref(false);
 
 async function submit() {
   busy.value = true;
   try {
-    await api("login", form);
+    const payload = { username: form.username, password: form.password };
+    if (needTotp.value || form.totp_code.trim()) {
+      payload.totp_code = form.totp_code.trim();
+    }
+    await api("login", payload);
     form.password = "";
+    form.totp_code = "";
+    needTotp.value = false;
     emit("authenticated");
   } catch (error) {
+    if (error.code === "totp_required" || error.code === "invalid_totp") {
+      needTotp.value = true;
+    }
     emit("notify", error.message, true);
   } finally {
     busy.value = false;
@@ -71,6 +81,19 @@ async function submit() {
             autocomplete="current-password"
             required
             maxlength="72"
+          />
+        </label>
+        <label v-if="needTotp" class="field">
+          <span class="field-label">两步验证码（6 位动态码）</span>
+          <input
+            v-model="form.totp_code"
+            class="input mono"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="000000"
+            maxlength="6"
+            required
           />
         </label>
         <button type="submit" class="btn btn-primary btn-full" :disabled="busy">

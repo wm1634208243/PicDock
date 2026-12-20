@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
 } from "@lucide/vue";
-import { api, formatBytes, formatDate } from "../lib/api.js";
+import { api, formatBytes, formatDate, tryCopy } from "../lib/api.js";
 import {
   CONTROL_SHAPE_OPTIONS,
   customSkins,
@@ -47,12 +47,27 @@ const emit = defineEmits([
 
 const sysInfo = ref(null);
 const saving = ref(false);
+const importingBackup = ref(false);
+const backupFileInput = ref(null);
+
+const totpEnabled = ref(false);
+const totpSetupData = ref(null);
+const totpCode = ref("");
+const totpDisablePassword = ref("");
+const totpDisableCode = ref("");
+const totpBusy = ref(false);
+
+const auditLogs = ref([]);
+const auditLoaded = ref(false);
+const auditLoading = ref(false);
+
 const form = reactive({
   trash_retention_days: 30,
   dedupe_mode: "off",
   hotlink_allowlist: "",
   custom_copy_template: "![{alt}]({url})",
   strip_exif: true,
+  image_cache_seconds: 300,
 });
 
 watch(
@@ -64,6 +79,7 @@ watch(
     form.hotlink_allowlist = val.hotlink_allowlist || "";
     form.custom_copy_template = val.custom_copy_template || "![{alt}]({url})";
     form.strip_exif = val.strip_exif !== false;
+    form.image_cache_seconds = val.image_cache_seconds ?? 300;
   },
   { immediate: true, deep: true },
 );
@@ -74,9 +90,101 @@ async function loadInfo() {
   } catch {
     /* ignore */
   }
+  try {
+    const res = await api("2fa/status");
+    totpEnabled.value = Boolean(res?.enabled);
+  } catch {
+    /* ignore */
+  }
 }
 
 loadInfo();
+
+async function loadAuditLogs() {
+  auditLoading.value = true;
+  try {
+    const res = await api("audit/list", { limit: 30 });
+    auditLogs.value = res.items || [];
+    auditLoaded.value = true;
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    auditLoading.value = false;
+  }
+}
+
+async function onImportBackup(event) {
+  const file = event.target?.files?.[0];
+  if (event.target) event.target.value = "";
+  if (!file) return;
+  importingBackup.value = true;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const res = await api("system/import", parsed);
+    emit(
+      "notify",
+      `元数据恢复完成：设置 ${res.settings} 项，相册 ${res.albums} 个，图片 ${res.images} 条` +
+        (res.skipped_images ? `（跳过 ${res.skipped_images} 条）` : ""),
+    );
+    await loadInfo();
+  } catch (error) {
+    emit("notify", error.message || "导入失败，请确认备份文件有效", true);
+  } finally {
+    importingBackup.value = false;
+  }
+}
+
+async function startTotpSetup() {
+  totpBusy.value = true;
+  try {
+    totpSetupData.value = await api("2fa/setup");
+    totpCode.value = "";
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    totpBusy.value = false;
+  }
+}
+
+async function enableTotp() {
+  totpBusy.value = true;
+  try {
+    await api("2fa/enable", { code: totpCode.value.trim() });
+    totpEnabled.value = true;
+    totpSetupData.value = null;
+    totpCode.value = "";
+    emit("notify", "两步验证（2FA）已开启");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    totpBusy.value = false;
+  }
+}
+
+async function disableTotp() {
+  totpBusy.value = true;
+  try {
+    await api("2fa/disable", {
+      password: totpDisablePassword.value,
+      code: totpDisableCode.value.trim(),
+    });
+    totpEnabled.value = false;
+    totpDisablePassword.value = "";
+    totpDisableCode.value = "";
+    emit("notify", "两步验证（2FA）已关闭");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    totpBusy.value = false;
+  }
+}
+
+async function copyText(val, label) {
+  if (await tryCopy(val)) {
+    emit("notify", `已复制${label}`);
+  }
+}
 
 const diskPercent = computed(() => {
   if (!sysInfo.value?.disk_total_bytes) return 0;
@@ -93,6 +201,7 @@ async function saveServerSettings() {
       hotlink_allowlist: form.hotlink_allowlist,
       custom_copy_template: form.custom_copy_template,
       strip_exif: Boolean(form.strip_exif),
+      image_cache_seconds: Number(form.image_cache_seconds),
     });
     emit("settings-updated", data);
     emit("notify", "服务端设置已保存");
@@ -399,6 +508,20 @@ async function saveServerSettings() {
           <span>{{ form.strip_exif ? "已开启" : "已关闭" }}</span>
         </label>
       </div>
+      <div class="setting-row" style="padding: 8px 0">
+        <div class="setting-info">
+          <strong>直链浏览器 / CDN 缓存时长</strong>
+          <span>控制 <code>/i/</code>、<code>/t/</code>、<code>/v/</code> 响应头的 <code>Cache-Control</code>（UUID 直链内容不变，调长可显著降低回源压力）。</span>
+        </div>
+        <select v-model.number="form.image_cache_seconds" class="select" aria-label="直链缓存时长">
+          <option :value="0">不缓存（no-cache）</option>
+          <option :value="300">5 分钟（默认）</option>
+          <option :value="3600">1 小时</option>
+          <option :value="86400">1 天</option>
+          <option :value="604800">7 天</option>
+          <option :value="2592000">30 天</option>
+        </select>
+      </div>
       <div>
         <button type="submit" class="btn btn-primary" :disabled="saving">
           <LoaderCircle v-if="saving" :size="15" class="spin" />
@@ -411,9 +534,28 @@ async function saveServerSettings() {
     <section class="card settings-card">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
         <h2>系统状态与诊断</h2>
-        <a class="btn btn-secondary btn-sm" href="/api/system/export" download="picdock-metadata-backup.json">
-          <Download :size="14" />导出元数据备份（JSON）
-        </a>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <a class="btn btn-secondary btn-sm" href="/api/system/export" download="picdock-metadata-backup.json">
+            <Download :size="14" />导出元数据备份（JSON）
+          </a>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            :disabled="importingBackup"
+            @click="backupFileInput?.click()"
+          >
+            <LoaderCircle v-if="importingBackup" :size="14" class="spin" />
+            <Upload v-else :size="14" />
+            导入元数据恢复
+          </button>
+          <input
+            ref="backupFileInput"
+            type="file"
+            accept="application/json,.json"
+            style="display: none"
+            @change="onImportBackup"
+          />
+        </div>
       </div>
       <div v-if="sysInfo" class="stats-grid">
         <div class="card stat-card"><span>活跃图片</span><strong>{{ sysInfo.active_images }}</strong></div>
@@ -437,7 +579,7 @@ async function saveServerSettings() {
     </section>
 
     <section class="card settings-card">
-      <h2>账号安全</h2>
+      <h2>账号安全与两步验证（2FA）</h2>
       <div class="setting-row">
         <div class="setting-info">
           <strong>当前管理员：{{ username }}</strong>
@@ -446,6 +588,108 @@ async function saveServerSettings() {
         <button type="button" class="btn btn-secondary" @click="$emit('open-password')">
           <KeyRound :size="15" />修改密码
         </button>
+      </div>
+
+      <div class="setting-row" style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 8px">
+        <div class="setting-info">
+          <strong>TOTP 两步验证（2FA）</strong>
+          <span>{{ totpEnabled ? "已开启：登录时需输入手机验证器（Google Authenticator / 1Password 等）生成的 6 位动态码。" : "未开启：建议绑定 TOTP 验证器以防密码泄露。" }}</span>
+        </div>
+        <button
+          v-if="!totpEnabled && !totpSetupData"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          :disabled="totpBusy"
+          @click="startTotpSetup"
+        >
+          开启 2FA
+        </button>
+      </div>
+
+      <div v-if="totpSetupData && !totpEnabled" style="display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border)">
+        <div style="font-size: 13px">
+          1. 在验证器 App 中手动输入以下密钥（或复制 <code>otpauth://</code> 链接导入）：
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+          <code class="mono" style="font-size: 13px; padding: 4px 8px; background: var(--surface); border-radius: 6px; border: 1px solid var(--border)">{{ totpSetupData.secret }}</code>
+          <button type="button" class="btn btn-ghost btn-sm" @click="copyText(totpSetupData.secret, '密钥')">复制密钥</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="copyText(totpSetupData.otpauth_uri, 'otpauth 链接')">复制 otpauth 链接</button>
+        </div>
+        <form style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center" @submit.prevent="enableTotp">
+          <input
+            v-model="totpCode"
+            class="input mono"
+            style="max-width: 180px"
+            placeholder="输入 6 位验证码"
+            inputmode="numeric"
+            maxlength="6"
+            required
+          />
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="totpBusy">验证并启用</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="totpSetupData = null">取消</button>
+        </form>
+      </div>
+
+      <form
+        v-if="totpEnabled"
+        style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 8px"
+        @submit.prevent="disableTotp"
+      >
+        <input
+          v-model="totpDisablePassword"
+          type="password"
+          class="input"
+          style="max-width: 190px"
+          placeholder="当前密码"
+          required
+        />
+        <input
+          v-model="totpDisableCode"
+          type="text"
+          inputmode="numeric"
+          class="input mono"
+          style="max-width: 150px"
+          placeholder="6 位动态码"
+          maxlength="6"
+          required
+        />
+        <button type="submit" class="btn btn-danger-outline btn-sm" :disabled="totpBusy">关闭 2FA</button>
+      </form>
+    </section>
+
+    <section class="card settings-card">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+        <div>
+          <h2>安全审计日志</h2>
+          <p class="muted" style="font-size: 12.5px; margin: 2px 0 0">记录登录、密码/2FA 变更、凭证、备份恢复与回收站清理等敏感操作（自动保留 180 天）。</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="auditLoading" @click="loadAuditLogs">
+          <LoaderCircle v-if="auditLoading" :size="14" class="spin" />
+          {{ auditLoaded ? "刷新日志" : "查看最近记录" }}
+        </button>
+      </div>
+      <div v-if="auditLoaded" style="margin-top: 10px; overflow-x: auto">
+        <p v-if="!auditLogs.length" class="muted" style="font-size: 13px">暂无审计记录。</p>
+        <table v-else class="table" style="font-size: 12.5px">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>操作</th>
+              <th>主体</th>
+              <th>目标 / 详情</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in auditLogs" :key="item.id">
+              <td class="mono">{{ formatDate(item.created_at) }}</td>
+              <td><code>{{ item.action }}</code></td>
+              <td>{{ item.actor }}</td>
+              <td class="mono">{{ item.target }}{{ item.detail ? ` (${item.detail})` : "" }}</td>
+              <td class="mono">{{ item.ip || "—" }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
   </div>

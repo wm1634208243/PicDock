@@ -66,6 +66,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		TOTPCode string `json:"totp_code"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		return err
@@ -75,7 +76,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return problem(429, "rate_limited", "登录尝试次数过多，请 15 分钟后再试。")
 	}
 	var hash string
-	err := s.db.QueryRow(r.Context(), "SELECT password_hash FROM admins WHERE username=$1", req.Username).Scan(&hash)
+	var totpEnc []byte
+	var totpEnabled bool
+	err := s.db.QueryRow(r.Context(), "SELECT password_hash, totp_secret, totp_enabled FROM admins WHERE username=$1", req.Username).Scan(&hash, &totpEnc, &totpEnabled)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -83,7 +86,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		hash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil || errors.Is(err, pgx.ErrNoRows) {
+		s.recordAudit(r.Context(), r, req.Username, "login_failed", req.Username, "bad_password")
 		return problem(401, "invalid_credentials", "用户名或密码错误")
+	}
+	if totpEnabled {
+		if strings.TrimSpace(req.TOTPCode) == "" {
+			return problem(401, "totp_required", "请输入 6 位两步验证码")
+		}
+		plain, decErr := s.decryptSecret(totpEnc)
+		if decErr != nil || !verifyTOTP(string(plain), req.TOTPCode, time.Now().UTC()) {
+			s.recordAudit(r.Context(), r, req.Username, "login_failed", req.Username, "bad_totp")
+			return problem(401, "invalid_totp", "两步验证码无效")
+		}
 	}
 	secret := randomSecret()
 	sessHash := tokenHash(secret)
@@ -91,6 +105,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: "picdock_session", Value: secret, Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
+	s.recordAudit(r.Context(), r, req.Username, "login", req.Username, "")
 	return respond(w, 200, map[string]string{
 		"username":   req.Username,
 		"csrf_token": s.csrfTokenForSession(sessHash),
@@ -136,6 +151,10 @@ func (s *Server) checkOrigin(r *http.Request) error {
 		if err != nil || u.Scheme+"://"+u.Host != s.cfg.PublicURL {
 			return problem(403, "invalid_origin", "请求来源与 .env 中的 PUBLIC_URL（"+s.cfg.PublicURL+"）不一致，请检查协议、域名或 IP 及端口是否匹配。")
 		}
+		// Prevent same-origin public SPA themes mounted at / from invoking admin APIs.
+		if !strings.HasPrefix(u.Path, "/admin") {
+			return problem(403, "invalid_origin", "拒绝来自公开画廊页面的管理接口调用，请通过 /admin/ 控制台操作。")
+		}
 	}
 	return nil
 }
@@ -150,12 +169,12 @@ func (s *Server) admin(h handler) handler {
 			return problem(401, "unauthorized", "请先登录")
 		}
 		sessHash := tokenHash(cookie.Value)
-		var exists bool
-		if err := s.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE hash=$1 AND expires_at>NOW())", sessHash).Scan(&exists); err != nil {
+		var username string
+		if err := s.db.QueryRow(r.Context(), "SELECT username FROM sessions WHERE hash=$1 AND expires_at>NOW()", sessHash).Scan(&username); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return problem(401, "unauthorized", "登录已过期，请重新登录。")
+			}
 			return err
-		}
-		if !exists {
-			return problem(401, "unauthorized", "登录已过期，请重新登录。")
 		}
 		// Enforce session-bound CSRF token on mutating/browser POST requests (except session bootstrap & logout).
 		if r.Method == http.MethodPost && r.URL.Path != "/api/session" && r.URL.Path != "/api/logout" {
@@ -168,6 +187,7 @@ func (s *Server) admin(h handler) handler {
 				}
 			}
 		}
+		r = r.WithContext(context.WithValue(r.Context(), adminUserKey{}, username))
 		return h(w, r)
 	}
 }
@@ -205,6 +225,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.db.Exec(r.Context(), "DELETE FROM sessions WHERE hash=$1", tokenHash(cookie.Value)); err != nil {
 		return err
 	}
+	s.recordAudit(r.Context(), r, s.sessionUsername(r), "logout", s.sessionUsername(r), "")
 	http.SetCookie(w, &http.Cookie{Name: "picdock_session", Value: "", Path: "/", HttpOnly: true, Secure: s.cfg.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	return respond(w, 200, map[string]bool{"logged_out": true})
 }
@@ -215,16 +236,16 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 		return problem(401, "unauthorized", "请先登录")
 	}
 	sessHash := tokenHash(cookie.Value)
-	var username string
-	if err := s.db.QueryRow(r.Context(), "SELECT username FROM sessions WHERE hash=$1 AND expires_at>NOW()", sessHash).Scan(&username); err != nil {
-		return problem(401, "unauthorized", "登录已过期，请重新登录。")
-	}
+	username := s.sessionUsername(r)
+	var totpEnabled bool
+	_ = s.db.QueryRow(r.Context(), "SELECT totp_enabled FROM admins WHERE username=$1", username).Scan(&totpEnabled)
 	return respond(w, 200, map[string]any{
 		"username":      username,
 		"public_url":    s.cfg.PublicURL,
 		"max_upload_mb": s.cfg.MaxUploadBytes / 1024 / 1024,
 		"version":       AppVersion,
 		"csrf_token":    s.csrfTokenForSession(sessHash),
+		"totp_enabled":  totpEnabled,
 	})
 }
 
@@ -279,6 +300,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if err = tx.Commit(r.Context()); err != nil {
 		return err
 	}
+	s.recordAudit(r.Context(), r, username, "password_changed", username, "")
 	return respond(w, 200, map[string]bool{"changed": true})
 }
 
@@ -351,6 +373,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.db.Exec(r.Context(), "INSERT INTO upload_tokens(id,name,hash,storage_id,expires_at) VALUES ($1,$2,$3,$4,$5)", id, strings.TrimSpace(req.Name), tokenHash(secret), storageID, expiresAt); err != nil {
 		return err
 	}
+	s.recordAudit(r.Context(), r, s.sessionUsername(r), "token_created", strings.TrimSpace(req.Name), id)
 	return respond(w, 201, map[string]any{"id": id, "token": secret, "expires_at": expiresAt, "storage_id": storageID})
 }
 
@@ -367,5 +390,6 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.db.Exec(r.Context(), "DELETE FROM upload_tokens WHERE id=$1", req.ID); err != nil {
 		return err
 	}
+	s.recordAudit(r.Context(), r, s.sessionUsername(r), "token_revoked", req.ID, "")
 	return respond(w, 200, map[string]bool{"revoked": true})
 }

@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
+	"io"
 )
 
 // stripJPEGMetadata losslessly strips EXIF/GPS/XMP/IPTC/Comment segments from a JPEG byte slice.
@@ -143,4 +145,114 @@ func buildOrientationAPP1(orientation uint16) []byte {
 	buf = append(buf, byte(orientation>>8), byte(orientation), 0x00, 0x00)
 	buf = append(buf, 0x00, 0x00, 0x00, 0x00) // Next IFD: 0
 	return buf
+}
+
+// stripJPEGMetadataStream losslessly strips EXIF/GPS/XMP/IPTC/Comment segments while
+// streaming from src to dst in O(64 KiB) memory. Returns (writtenBytes, changed, err).
+// If changed is false, dst may contain partial bytes and the caller should use src directly.
+func stripJPEGMetadataStream(src io.Reader, dst io.Writer) (int64, bool, error) {
+	br := bufio.NewReaderSize(src, 64*1024)
+	var soi [2]byte
+	if _, err := io.ReadFull(br, soi[:]); err != nil || soi[0] != 0xFF || soi[1] != 0xD8 {
+		return 0, false, nil
+	}
+	var written int64
+	writeBytes := func(p []byte) error {
+		n, err := dst.Write(p)
+		written += int64(n)
+		return err
+	}
+	if err := writeBytes(soi[:]); err != nil {
+		return written, false, err
+	}
+
+	stripped := false
+	orientation := uint16(1)
+	wroteOrientation := false
+
+	for {
+		b, err := br.ReadByte()
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return written, false, err
+		}
+		if b != 0xFF {
+			return written, false, nil
+		}
+		var marker byte
+		for {
+			marker, err = br.ReadByte()
+			if err != nil {
+				if err == io.EOF {
+					return written, stripped, nil
+				}
+				return written, false, err
+			}
+			if marker != 0xFF {
+				break
+			}
+		}
+		if marker == 0xD9 { // EOI
+			if err := writeBytes([]byte{0xFF, marker}); err != nil {
+				return written, false, err
+			}
+			break
+		}
+		if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) {
+			if err := writeBytes([]byte{0xFF, marker}); err != nil {
+				return written, false, err
+			}
+			continue
+		}
+		if marker == 0xDA { // SOS: copy remaining entropy-coded scan stream verbatim
+			if orientation >= 2 && orientation <= 8 && !wroteOrientation {
+				if err := writeBytes(buildOrientationAPP1(orientation)); err != nil {
+					return written, false, err
+				}
+				wroteOrientation = true
+			}
+			if err := writeBytes([]byte{0xFF, 0xDA}); err != nil {
+				return written, false, err
+			}
+			if !stripped {
+				return written, false, nil
+			}
+			n, err := io.Copy(dst, br)
+			written += n
+			return written, true, err
+		}
+		var lenBuf [2]byte
+		if _, err := io.ReadFull(br, lenBuf[:]); err != nil {
+			return written, false, nil
+		}
+		segLen := int(binary.BigEndian.Uint16(lenBuf[:]))
+		if segLen < 2 {
+			return written, false, nil
+		}
+		payload := make([]byte, segLen-2)
+		if _, err := io.ReadFull(br, payload); err != nil {
+			return written, false, nil
+		}
+		switch marker {
+		case 0xE1: // APP1 (Exif or XMP)
+			if orientation == 1 {
+				if ori := extractExifOrientation(payload); ori >= 2 && ori <= 8 {
+					orientation = ori
+				}
+			}
+			stripped = true
+		case 0xED, 0xFE: // APP13 (IPTC/Photoshop) and COM
+			stripped = true
+		default:
+			if err := writeBytes([]byte{0xFF, marker, lenBuf[0], lenBuf[1]}); err != nil {
+				return written, false, err
+			}
+			if err := writeBytes(payload); err != nil {
+				return written, false, err
+			}
+		}
+	}
+	return written, stripped, nil
 }

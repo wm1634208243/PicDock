@@ -429,6 +429,14 @@ async function runMigrate() {
           </div>
 
           <template v-if="isGitKind">
+            <div class="field-help" style="padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 10px">
+              <template v-if="form.kind === 'github'">
+                提示：GitHub Contents API 单文件硬上限约 100 MB（建议 ≤ 25 MB），且存在 API 频率与仓库容量限制，不建议用于大流量高频直链或大体积实况视频。
+              </template>
+              <template v-else>
+                提示：Gitee OpenAPI 单文件建议 ≤ 10 MB，公开仓库对高并发外链与防盗链限制较严格，建议仅用于轻量个人图库。
+              </template>
+            </div>
             <div class="form-grid-2">
               <label class="field">
                 <span class="field-label">仓库（owner/repo）</span>

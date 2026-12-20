@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func buildTestJPEGWithEXIFAndComment(t *testing.T, orientation uint16, secret string) []byte {
@@ -285,5 +286,104 @@ func TestStatsBufferAggregationAndSnapshot(t *testing.T) {
 	// Buffer must be reset after taking snapshot
 	if next := s.takeStatsSnapshot(); !next.empty() {
 		t.Fatalf("expected empty buffer after snapshot, got %+v", next)
+	}
+}
+
+func TestRecordImageViewExcludesAdminConsole(t *testing.T) {
+	s := &Server{cfg: Config{PublicURL: "https://img.example.com"}}
+	adminReq := httptest.NewRequest(http.MethodGet, "/i/abc.jpg", nil)
+	adminReq.Header.Set("Referer", "https://img.example.com/admin/")
+	s.recordImageView("id-admin", adminReq, false)
+
+	pubReq := httptest.NewRequest(http.MethodGet, "/i/abc.jpg", nil)
+	pubReq.Header.Set("Referer", "https://img.example.com/")
+	s.recordImageView("id-pub", pubReq, false)
+
+	snap := s.takeStatsSnapshot()
+	if snap.dailyViews != 1 || snap.imageViews["id-admin"] != 0 || snap.imageViews["id-pub"] != 1 {
+		t.Fatalf("expected admin console referer to be excluded and public gallery counted, got %+v", snap)
+	}
+}
+
+func TestStreamingJPEGAndMotionPhotoSeeker(t *testing.T) {
+	baseJPEG := buildTestJPEGWithEXIFAndComment(t, 6, "GPS_TEST")
+
+	// Streaming EXIF strip must match slice EXIF strip byte-for-byte.
+	wantStripped, wantChanged := stripJPEGMetadata(baseJPEG)
+	var out bytes.Buffer
+	written, gotChanged, err := stripJPEGMetadataStream(bytes.NewReader(baseJPEG), &out)
+	if err != nil {
+		t.Fatalf("stripJPEGMetadataStream failed: %v", err)
+	}
+	if gotChanged != wantChanged || written != int64(len(wantStripped)) || !bytes.Equal(out.Bytes(), wantStripped) {
+		t.Fatalf("stream strip mismatch: changed=%v/%v len=%d/%d", gotChanged, wantChanged, written, len(wantStripped))
+	}
+
+	// Seeker Motion Photo extraction must match slice extraction on Pixel & Samsung layouts.
+	mp4 := buildMinimalMP4()
+	pixel := append(append([]byte{}, baseJPEG...), mp4...)
+	stillEnd, mp4Start, mp4Size, ok := extractAndroidMotionPhotoSeeker(bytes.NewReader(pixel), int64(len(pixel)))
+	if !ok || stillEnd != int64(len(baseJPEG)) || mp4Start != int64(len(baseJPEG)) || mp4Size != int64(len(mp4)) {
+		t.Fatalf("pixel seeker split mismatch: ok=%v stillEnd=%d mp4Start=%d mp4Size=%d", ok, stillEnd, mp4Start, mp4Size)
+	}
+
+	samsung := append(append([]byte{}, baseJPEG...), []byte("MotionPhoto_Data")...)
+	samsung = append(samsung, mp4...)
+	stillEnd, mp4Start, mp4Size, ok = extractAndroidMotionPhotoSeeker(bytes.NewReader(samsung), int64(len(samsung)))
+	if !ok || stillEnd != int64(len(baseJPEG)) || !bytes.Equal(samsung[mp4Start:mp4Start+mp4Size], mp4) {
+		t.Fatalf("samsung seeker split mismatch: ok=%v stillEnd=%d mp4Start=%d mp4Size=%d", ok, stillEnd, mp4Start, mp4Size)
+	}
+}
+
+func TestTOTPVerifyAndOtpAuth(t *testing.T) {
+	secret, err := generateTOTPSecret()
+	if err != nil || len(secret) < 16 {
+		t.Fatalf("generateTOTPSecret failed: %v %q", err, secret)
+	}
+	now := time.Unix(1700000000, 0).UTC()
+	code, err := totpCodeAt(secret, now)
+	if err != nil || len(code) != 6 {
+		t.Fatalf("totpCodeAt failed: %v %q", err, code)
+	}
+	if !verifyTOTP(secret, code, now) {
+		t.Fatal("expected current TOTP code to verify")
+	}
+	if !verifyTOTP(secret, code, now.Add(25*time.Second)) {
+		t.Fatal("expected TOTP code within 30s skew to verify")
+	}
+	if verifyTOTP(secret, code, now.Add(5*time.Minute)) {
+		t.Fatal("expected expired TOTP code to fail")
+	}
+	if verifyTOTP(secret, "000000", now) && code != "000000" {
+		t.Fatal("expected wrong TOTP code to fail")
+	}
+	uri := buildOtpAuthURI("PicDock", "admin", secret)
+	if !strings.HasPrefix(uri, "otpauth://totp/PicDock:admin?") || !strings.Contains(uri, "secret="+secret) {
+		t.Fatalf("unexpected otpauth URI: %s", uri)
+	}
+}
+
+func TestAdminRefererIsolationAndGzipExclusions(t *testing.T) {
+	s := &Server{cfg: Config{PublicURL: "https://img.example.com"}}
+	okReq := httptest.NewRequest(http.MethodPost, "/api/session", nil)
+	okReq.Header.Set("Origin", "https://img.example.com")
+	okReq.Header.Set("Referer", "https://img.example.com/admin/")
+	if err := s.checkOrigin(okReq); err != nil {
+		t.Fatalf("expected /admin/ referer to pass, got %v", err)
+	}
+
+	spaReq := httptest.NewRequest(http.MethodPost, "/api/session", nil)
+	spaReq.Header.Set("Origin", "https://img.example.com")
+	spaReq.Header.Set("Referer", "https://img.example.com/")
+	if err := s.checkOrigin(spaReq); err == nil {
+		t.Fatal("expected public SPA referer / to be rejected on admin API")
+	}
+
+	for _, p := range []string{"/api/login", "/api/session", "/api/images/batch-download"} {
+		r := httptest.NewRequest(http.MethodPost, p, nil)
+		r.Header.Set("Accept-Encoding", "gzip")
+		if shouldGzipRequest(r) {
+			t.Fatalf("expected %s to be excluded from gzip", p)
+		}
 	}
 }

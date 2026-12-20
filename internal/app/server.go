@@ -45,14 +45,15 @@ type Server struct {
 	imageCacheOrder  *list.List
 	storageCacheMu   sync.RWMutex
 	storageCache     map[string]cachedStorage
-	settingsCacheMu  sync.RWMutex
-	settingsLoaded   bool
-	settingsExpires  time.Time
-	hotlinkAllowlist []string
-	lastCleanupMu    sync.RWMutex
-	lastCleanupAt    *time.Time
-	statsMu          sync.Mutex
-	stats            statsBuffer
+	settingsCacheMu   sync.RWMutex
+	settingsLoaded    bool
+	settingsExpires   time.Time
+	hotlinkAllowlist  []string
+	imageCacheSeconds int
+	lastCleanupMu     sync.RWMutex
+	lastCleanupAt     *time.Time
+	statsMu           sync.Mutex
+	stats             statsBuffer
 }
 
 type cachedImage struct {
@@ -97,7 +98,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 4), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage)}
+	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 2), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage), imageCacheSeconds: 300}
 	block, err := aes.NewCipher(cfg.EncryptionKey)
 	if err == nil {
 		s.cipher, err = cipher.NewGCM(block)
@@ -224,6 +225,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/images/delete", s.wrap(s.admin(s.deleteImage)))
 	mux.HandleFunc("POST /api/images/batch-delete", s.wrap(s.admin(s.batchDeleteImages)))
 	mux.HandleFunc("POST /api/images/batch-album", s.wrap(s.admin(s.batchAlbumImages)))
+	mux.HandleFunc("POST /api/images/batch-download", s.wrap(s.admin(s.batchDownloadImages)))
 	mux.HandleFunc("POST /api/images/restore", s.wrap(s.admin(s.restoreImages)))
 	mux.HandleFunc("POST /api/images/purge", s.wrap(s.admin(s.purgeImages)))
 	mux.HandleFunc("POST /api/trash/empty", s.wrap(s.admin(s.emptyTrash)))
@@ -245,6 +247,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/tokens/list", s.wrap(s.admin(s.listTokens)))
 	mux.HandleFunc("POST /api/tokens/create", s.wrap(s.admin(s.createToken)))
 	mux.HandleFunc("POST /api/tokens/revoke", s.wrap(s.admin(s.revokeToken)))
+	mux.HandleFunc("POST /api/2fa/status", s.wrap(s.admin(s.totpStatus)))
+	mux.HandleFunc("POST /api/2fa/setup", s.wrap(s.admin(s.totpSetup)))
+	mux.HandleFunc("POST /api/2fa/enable", s.wrap(s.admin(s.totpEnable)))
+	mux.HandleFunc("POST /api/2fa/disable", s.wrap(s.admin(s.totpDisable)))
+	mux.HandleFunc("POST /api/audit/list", s.wrap(s.admin(s.listAuditLogs)))
 	mux.HandleFunc("POST /api/settings", s.wrap(s.admin(s.settingsHandler)))
 	mux.HandleFunc("POST /api/skins/list", s.wrap(s.admin(s.listSkins)))
 	mux.HandleFunc("POST /api/skins/save", s.wrap(s.admin(s.saveSkin)))
@@ -268,6 +275,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /theme-assets/{id}/{path...}", s.wrap(s.serveThemeAsset))
 	mux.HandleFunc("POST /api/system/info", s.wrap(s.admin(s.systemInfo)))
 	mux.HandleFunc("GET /api/system/export", s.wrap(s.admin(s.exportMetadata)))
+	mux.HandleFunc("POST /api/system/import", s.wrap(s.admin(s.importMetadata)))
 	mux.HandleFunc("POST /api/stats/overview", s.wrap(s.admin(s.statsOverview)))
 	mux.HandleFunc("GET /i/{file}", s.wrap(s.serveImage))
 	mux.HandleFunc("GET /t/{file}", s.wrap(s.serveThumbnail))
@@ -313,7 +321,7 @@ func shouldGzipRequest(r *http.Request) bool {
 	if strings.HasPrefix(p, "/i/") || strings.HasPrefix(p, "/t/") || strings.HasPrefix(p, "/v/") || strings.HasPrefix(p, "/theme-assets/") {
 		return false
 	}
-	if p == "/api/skins/export" || p == "/api/spa-themes/template" || p == "/api/guide/picgo-plugin" || strings.HasPrefix(p, "/api/trash/preview/") || strings.HasPrefix(p, "/api/spa-themes/preview/") {
+	if p == "/api/login" || p == "/api/session" || p == "/api/images/batch-download" || p == "/api/skins/export" || p == "/api/spa-themes/template" || p == "/api/guide/picgo-plugin" || strings.HasPrefix(p, "/api/trash/preview/") || strings.HasPrefix(p, "/api/spa-themes/preview/") {
 		return false
 	}
 	return strings.HasPrefix(p, "/admin") || strings.HasPrefix(p, "/api/")

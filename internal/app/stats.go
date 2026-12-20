@@ -44,8 +44,27 @@ func extractRefererHost(r *http.Request) string {
 	return host
 }
 
+func (s *Server) isAdminConsoleReferer(r *http.Request) bool {
+	raw := strings.TrimSpace(r.Header.Get("Referer"))
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	if !strings.HasPrefix(u.Path, "/admin") {
+		return false
+	}
+	pub, err := url.Parse(s.cfg.PublicURL)
+	if err != nil || pub.Hostname() == "" {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), pub.Hostname())
+}
+
 func (s *Server) recordImageView(id string, r *http.Request, isLive bool) {
-	if r.Method == http.MethodHead {
+	if r.Method == http.MethodHead || s.isAdminConsoleReferer(r) {
 		return
 	}
 	host := extractRefererHost(r)
@@ -111,7 +130,7 @@ func (s *Server) flushStats(ctx context.Context) {
 	if snap.dailyViews > 0 || snap.dailyLiveViews > 0 || snap.dailyBlocked > 0 {
 		if _, err := tx.Exec(flushCtx, `
 INSERT INTO daily_stats(day, views, live_views, hotlink_blocked)
-VALUES (CURRENT_DATE, $1, $2, $3)
+VALUES ((NOW() AT TIME ZONE 'UTC')::date, $1, $2, $3)
 ON CONFLICT (day) DO UPDATE SET
   views = daily_stats.views + EXCLUDED.views,
   live_views = daily_stats.live_views + EXCLUDED.live_views,
@@ -156,7 +175,7 @@ WHERE images.id = v.id`, ids, deltas); err != nil {
 		}
 		if _, err := tx.Exec(flushCtx, `
 INSERT INTO daily_referers(day, host, hits, blocked)
-SELECT CURRENT_DATE, t.host, t.hits, t.blocked
+SELECT (NOW() AT TIME ZONE 'UTC')::date, t.host, t.hits, t.blocked
 FROM unnest($1::text[], $2::bigint[], $3::bigint[]) AS t(host, hits, blocked)
 ON CONFLICT (day, host) DO UPDATE SET
   hits = daily_referers.hits + EXCLUDED.hits,
@@ -172,8 +191,8 @@ ON CONFLICT (day, host) DO UPDATE SET
 }
 
 func (s *Server) pruneOldStats(ctx context.Context) {
-	_, _ = s.db.Exec(ctx, "DELETE FROM daily_stats WHERE day < CURRENT_DATE - INTERVAL '90 days'")
-	_, _ = s.db.Exec(ctx, "DELETE FROM daily_referers WHERE day < CURRENT_DATE - INTERVAL '90 days'")
+	_, _ = s.db.Exec(ctx, "DELETE FROM daily_stats WHERE day < (NOW() AT TIME ZONE 'UTC')::date - INTERVAL '90 days'")
+	_, _ = s.db.Exec(ctx, "DELETE FROM daily_referers WHERE day < (NOW() AT TIME ZONE 'UTC')::date - INTERVAL '90 days'")
 }
 
 func (s *Server) statsOverview(w http.ResponseWriter, r *http.Request) error {
@@ -228,12 +247,12 @@ FROM images`).Scan(
 	}
 
 	_ = s.db.QueryRow(ctx, `
-SELECT COALESCE(views, 0) FROM daily_stats WHERE day = CURRENT_DATE`).Scan(&summary.TodayViews)
+SELECT COALESCE(views, 0) FROM daily_stats WHERE day = (NOW() AT TIME ZONE 'UTC')::date`).Scan(&summary.TodayViews)
 
 	if err := s.db.QueryRow(ctx, `
 SELECT COALESCE(SUM(views), 0), COALESCE(SUM(live_views), 0), COALESCE(SUM(hotlink_blocked), 0)
 FROM daily_stats
-WHERE day >= CURRENT_DATE - make_interval(days => $1 - 1)`, days).Scan(
+WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)`, days).Scan(
 		&summary.PeriodViews, &summary.PeriodLiveViews, &summary.PeriodBlocked,
 	); err != nil {
 		return err
@@ -261,7 +280,7 @@ WHERE day >= CURRENT_DATE - make_interval(days => $1 - 1)`, days).Scan(
 SELECT to_char((created_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS d,
        COUNT(*), COALESCE(SUM(size + live_video_size), 0)
 FROM images
-WHERE state='ready' AND created_at >= (CURRENT_DATE - make_interval(days => $1 - 1))
+WHERE state='ready' AND created_at >= (((NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)) AT TIME ZONE 'UTC')
 GROUP BY 1 ORDER BY 1`, days)
 	if err != nil {
 		return err
@@ -279,7 +298,7 @@ GROUP BY 1 ORDER BY 1`, days)
 	vRows, err := s.db.Query(ctx, `
 SELECT to_char(day, 'YYYY-MM-DD') AS d, views, live_views, hotlink_blocked
 FROM daily_stats
-WHERE day >= CURRENT_DATE - make_interval(days => $1 - 1)
+WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)
 ORDER BY day`, days)
 	if err != nil {
 		return err
@@ -437,7 +456,7 @@ LIMIT 10`)
 	rRows, err := s.db.Query(ctx, `
 SELECT host, COALESCE(SUM(hits), 0), COALESCE(SUM(blocked), 0)
 FROM daily_referers
-WHERE day >= CURRENT_DATE - make_interval(days => $1 - 1)
+WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)
 GROUP BY host
 ORDER BY (COALESCE(SUM(hits), 0) + COALESCE(SUM(blocked), 0)) DESC
 LIMIT 10`, days)

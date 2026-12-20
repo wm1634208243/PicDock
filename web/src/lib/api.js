@@ -57,6 +57,39 @@ export async function api(path, body = {}) {
   return result.data;
 }
 
+export async function downloadBatchZip(ids) {
+  const headers = { "Content-Type": "application/json" };
+  const token = readCsrfToken();
+  if (token) {
+    headers["X-PicDock-CSRF"] = token;
+  }
+  const response = await fetch("/api/images/batch-download", {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: JSON.stringify({ ids }),
+  });
+  if (!response.ok) {
+    let msg = `打包下载失败（HTTP ${response.status}）`;
+    try {
+      const err = await response.json();
+      if (err?.error?.message) msg = err.error.message;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "picdock-images.zip";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 export function uploadWithProgress(formData, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -178,9 +211,96 @@ function escapeHtml(s) {
     .replaceAll('"', "&quot;");
 }
 
+const MP4_BRANDS = new Set([
+  "mp41", "mp42", "isom", "iso2", "iso5", "iso6",
+  "avc1", "M4V ", "qt  ", "3gp4", "3gp5", "mmp4", "dash", "hvc1",
+]);
+
+function findPrimaryJPEGEOI(bytes) {
+  let pos = 2;
+  const n = bytes.length;
+  while (pos + 1 < n) {
+    if (bytes[pos] !== 0xff) return -1;
+    while (pos < n && bytes[pos] === 0xff) pos++;
+    if (pos >= n) return -1;
+    const marker = bytes[pos++];
+    if (marker === 0xd9) return pos;
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xda) {
+      if (pos + 2 > n) return -1;
+      const segLen = (bytes[pos] << 8) | bytes[pos + 1];
+      if (segLen < 2 || pos + segLen > n) return -1;
+      pos += segLen;
+      while (pos + 1 < n) {
+        if (bytes[pos] !== 0xff) {
+          pos++;
+          continue;
+        }
+        const next = bytes[pos + 1];
+        if (next === 0x00) {
+          pos += 2;
+          continue;
+        }
+        if (next === 0xff) {
+          pos++;
+          continue;
+        }
+        if (next >= 0xd0 && next <= 0xd7) {
+          pos += 2;
+          continue;
+        }
+        if (next === 0xd9) return pos + 2;
+        break;
+      }
+      continue;
+    }
+    if (pos + 2 > n) return -1;
+    const segLen = (bytes[pos] << 8) | bytes[pos + 1];
+    if (segLen < 2 || pos + segLen > n) return -1;
+    pos += segLen;
+  }
+  return -1;
+}
+
+export async function isMotionPhotoJPEG(file) {
+  if (!file || file.type !== "image/jpeg" || typeof file.arrayBuffer !== "function") {
+    return false;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length < 64 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+    const eoiEnd = findPrimaryJPEGEOI(bytes);
+    if (eoiEnd <= 0 || eoiEnd >= bytes.length - 32) return false;
+    // Scan trailing bytes for an ISO BMFF ftyp box with a known video brand.
+    for (let i = eoiEnd + 4; i + 8 <= bytes.length; i++) {
+      if (
+        bytes[i] === 0x66 && // f
+        bytes[i + 1] === 0x74 && // t
+        bytes[i + 2] === 0x79 && // y
+        bytes[i + 3] === 0x70 // p
+      ) {
+        const brand = String.fromCharCode(
+          bytes[i + 4],
+          bytes[i + 5],
+          bytes[i + 6],
+          bytes[i + 7],
+        );
+        if (MP4_BRANDS.has(brand)) return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function convertToWebP(file, quality = 0.82) {
   if (!file || !file.type) return file;
   if (!["image/jpeg", "image/png"].includes(file.type)) return file;
+  if (file.type === "image/jpeg" && (await isMotionPhotoJPEG(file))) {
+    return file;
+  }
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") {
     return file;
   }

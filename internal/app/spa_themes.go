@@ -869,7 +869,12 @@ func (s *Server) servePublicSPA(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// Public SPA themes may use inline styles/scripts/external CDNs configured by the admin.
-	w.Header().Set("Content-Security-Policy", "default-src 'self' https: http: data: blob:; img-src 'self' data: blob: http: https:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'")
+	// Default built-in theme needs no external scripts unless admin injected custom head/body snippets.
+	hasCustomInject := strings.TrimSpace(cfg.PublicCustomHead) != "" || strings.TrimSpace(cfg.PublicCustomBody) != ""
+	if active == defaultSPAThemeShort && !hasCustomInject {
+		w.Header().Set("Content-Security-Policy", "default-src 'self' data: blob:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'")
+	} else {
+		w.Header().Set("Content-Security-Policy", "default-src 'self' https: http: data: blob:; img-src 'self' data: blob: http: https:; media-src 'self' blob: http: https:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; connect-src 'self' https:; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'")
+	}
 	_, _ = w.Write([]byte(rendered))
 }

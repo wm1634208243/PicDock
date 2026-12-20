@@ -119,3 +119,17 @@ CREATE TABLE IF NOT EXISTS daily_referers (
 );
 CREATE INDEX IF NOT EXISTS daily_referers_day_idx ON daily_referers(day DESC);
 INSERT INTO schema_migrations(version) VALUES (8) ON CONFLICT DO NOTHING;
+INSERT INTO settings(key, value) VALUES ('image_cache_seconds', '300') ON CONFLICT DO NOTHING;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS totp_secret BYTEA;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS audit_logs (
+ id BIGSERIAL PRIMARY KEY,
+ actor TEXT NOT NULL,
+ action TEXT NOT NULL,
+ target TEXT NOT NULL DEFAULT '',
+ detail TEXT NOT NULL DEFAULT '',
+ ip TEXT NOT NULL DEFAULT '',
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs(created_at DESC);
+INSERT INTO schema_migrations(version) VALUES (9) ON CONFLICT DO NOTHING;
