@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import {
+  BarChart3,
   BookOpen,
   Folder,
   Globe,
@@ -16,6 +17,7 @@ import {
 import BrandIcon from "./components/BrandIcon.vue";
 import LoginView from "./components/LoginView.vue";
 import GalleryView from "./components/GalleryView.vue";
+import StatsView from "./components/StatsView.vue";
 import AlbumsView from "./components/AlbumsView.vue";
 import TrashView from "./components/TrashView.vue";
 import StoragesView from "./components/StoragesView.vue";
@@ -109,6 +111,7 @@ async function runConfirm() {
 
 const sectionTitles = {
   images: "图片库",
+  stats: "数据统计",
   albums: "相册管理",
   trash: "回收站",
   storages: "存储空间",
@@ -411,6 +414,14 @@ onUnmounted(() => {
         <button
           type="button"
           class="nav-item"
+          :class="{ active: section === 'stats' }"
+          @click="navigate('stats')"
+        >
+          <BarChart3 :size="17" /><span>数据统计</span>
+        </button>
+        <button
+          type="button"
+          class="nav-item"
           :class="{ active: section === 'albums' }"
           @click="navigate('albums')"
         >
@@ -528,6 +539,14 @@ onUnmounted(() => {
           <button
             type="button"
             class="topbar-nav-item"
+            :class="{ active: section === 'stats' }"
+            @click="navigate('stats')"
+          >
+            <BarChart3 :size="15" /><span>统计</span>
+          </button>
+          <button
+            type="button"
+            class="topbar-nav-item"
             :class="{ active: section === 'albums' }"
             @click="navigate('albums')"
           >
@@ -626,6 +645,11 @@ onUnmounted(() => {
           @notify="notify"
           @preview="(img, list) => openPreview(img, list, false)"
           @clear-initial-album="initialAlbumId = ''"
+        />
+
+        <StatsView
+          v-else-if="section === 'stats'"
+          @notify="notify"
         />
 
         <AlbumsView

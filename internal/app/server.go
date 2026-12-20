@@ -51,6 +51,8 @@ type Server struct {
 	hotlinkAllowlist []string
 	lastCleanupMu    sync.RWMutex
 	lastCleanupAt    *time.Time
+	statsMu          sync.Mutex
+	stats            statsBuffer
 }
 
 type cachedImage struct {
@@ -266,6 +268,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /theme-assets/{id}/{path...}", s.wrap(s.serveThemeAsset))
 	mux.HandleFunc("POST /api/system/info", s.wrap(s.admin(s.systemInfo)))
 	mux.HandleFunc("GET /api/system/export", s.wrap(s.admin(s.exportMetadata)))
+	mux.HandleFunc("POST /api/stats/overview", s.wrap(s.admin(s.statsOverview)))
 	mux.HandleFunc("GET /i/{file}", s.wrap(s.serveImage))
 	mux.HandleFunc("GET /t/{file}", s.wrap(s.serveThumbnail))
 	mux.HandleFunc("GET /v/{file}", s.wrap(s.serveLiveVideo))

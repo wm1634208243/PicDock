@@ -103,3 +103,19 @@ ALTER TABLE images ADD COLUMN IF NOT EXISTS live_video_size BIGINT NOT NULL DEFA
 CREATE INDEX IF NOT EXISTS images_alt_trgm_idx ON images USING GIN (alt gin_trgm_ops);
 INSERT INTO settings(key, value) VALUES ('strip_exif', 'true') ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES (7) ON CONFLICT DO NOTHING;
+ALTER TABLE images ADD COLUMN IF NOT EXISTS views BIGINT NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS daily_stats (
+ day DATE PRIMARY KEY,
+ views BIGINT NOT NULL DEFAULT 0,
+ live_views BIGINT NOT NULL DEFAULT 0,
+ hotlink_blocked BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS daily_referers (
+ day DATE NOT NULL,
+ host TEXT NOT NULL,
+ hits BIGINT NOT NULL DEFAULT 0,
+ blocked BIGINT NOT NULL DEFAULT 0,
+ PRIMARY KEY (day, host)
+);
+CREATE INDEX IF NOT EXISTS daily_referers_day_idx ON daily_referers(day DESC);
+INSERT INTO schema_migrations(version) VALUES (8) ON CONFLICT DO NOTHING;

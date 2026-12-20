@@ -790,4 +790,94 @@ describe("PicDock admin UI", () => {
     expect(savedSettings[0].strip_exif).toBe(false);
     wrapper.unmount();
   });
+
+  test("renders StatsView analytics dashboard and switches periods", async () => {
+    const requestedDays = [];
+    mockApi(
+      signedInHandlers({
+        "stats/overview": (body) => {
+          requestedDays.push(body.days);
+          return success({
+            days: body.days || 30,
+            summary: {
+              total_images: 42,
+              total_bytes: 10485760,
+              live_photos: 5,
+              live_bytes: 2097152,
+              trash_images: 2,
+              trash_bytes: 512000,
+              total_views: 1280,
+              today_views: 64,
+              period_views: 890,
+              period_live_views: 120,
+              period_blocked: 17,
+            },
+            upload_trend: [
+              { day: "2026-12-19", count: 3, bytes: 102400 },
+              { day: "2026-12-20", count: 5, bytes: 204800 },
+            ],
+            view_trend: [
+              { day: "2026-12-19", views: 40, live_views: 5, blocked: 1 },
+              { day: "2026-12-20", views: 64, live_views: 12, blocked: 2 },
+            ],
+            formats: [
+              { format: "JPG", count: 30, bytes: 8000000 },
+              { format: "WEBP", count: 12, bytes: 2485760 },
+            ],
+            storages: [{ id: sampleStorage.id, name: "Local", kind: "local", count: 42, bytes: 12582912 }],
+            top_viewed: [
+              {
+                id: sampleImage.id,
+                filename: "hot-banner.jpg",
+                extension: "jpg",
+                url: sampleImage.url,
+                thumbnail_url: sampleImage.thumbnail_url,
+                size: 204800,
+                width: 1920,
+                height: 1080,
+                views: 512,
+                is_live: true,
+                storage_name: "Local",
+              },
+            ],
+            top_largest: [
+              {
+                id: sampleImage.id,
+                filename: "huge-raw.png",
+                extension: "png",
+                url: sampleImage.url,
+                thumbnail_url: sampleImage.thumbnail_url,
+                size: 5242880,
+                width: 4000,
+                height: 3000,
+                views: 10,
+                storage_name: "Local",
+              },
+            ],
+            top_referers: [
+              { host: "blog.example.com", hits: 450, blocked: 0 },
+              { host: "bad.scraper.test", hits: 0, blocked: 17 },
+            ],
+          });
+        },
+      }),
+    );
+
+    const wrapper = await mountApp();
+    await navButton(wrapper, "数据统计").trigger("click");
+    await flushPromises();
+
+    expect(requestedDays).toEqual([30]);
+    expect(wrapper.text()).toContain("数据统计");
+    expect(wrapper.text()).toContain("1,280");
+    expect(wrapper.text()).toContain("hot-banner.jpg");
+    expect(wrapper.text()).toContain("huge-raw.png");
+    expect(wrapper.text()).toContain("blog.example.com");
+    expect(wrapper.text()).toContain("bad.scraper.test");
+
+    await wrapper.findAll("[aria-label='统计周期'] button")[0].trigger("click");
+    await flushPromises();
+    expect(requestedDays).toEqual([30, 7]);
+    wrapper.unmount();
+  });
 });

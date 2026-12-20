@@ -2193,5 +2193,163 @@ html[data-surface="glass"] .sidebar {
   }
 }
 
+/* ================================
+ * StatsView Analytics Dashboard
+ * ================================ */
+.stats-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stats-panel {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stats-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stats-panel-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  margin: 0;
+}
+
+.stats-hover-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.svg-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.svg-bar-chart {
+  width: 100%;
+  height: 132px;
+  display: block;
+}
+
+.svg-bar-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.svg-bar {
+  fill: var(--accent);
+  opacity: 0.78;
+  transition: opacity 0.12s ease;
+}
+
+.svg-bar-upload {
+  fill: var(--ok, #16a34a);
+}
+
+.svg-bar.active {
+  opacity: 1;
+}
+
+.svg-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dist-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dist-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rank-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.rank-num {
+  width: 18px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.rank-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.rank-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rank-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rank-sub {
+  font-size: 11.5px;
+}
+
+.rank-metric {
+  font-size: 12.5px;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+@media (max-width: 860px) {
+  .stats-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 

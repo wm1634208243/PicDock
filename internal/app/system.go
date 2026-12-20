@@ -261,6 +261,7 @@ func (s *Server) checkHotlink(r *http.Request) error {
 	}
 	u, err := url.Parse(ref)
 	if err != nil || u.Host == "" {
+		s.recordHotlinkBlocked(r)
 		return problem(403, "hotlink_forbidden", "禁止盗链访问")
 	}
 	refHost := strings.ToLower(u.Hostname())
@@ -278,6 +279,7 @@ func (s *Server) checkHotlink(r *http.Request) error {
 			}
 		}
 	}
+	s.recordHotlinkBlocked(r)
 	return problem(403, "hotlink_forbidden", "来源域名不在防盗链白名单内")
 }
 

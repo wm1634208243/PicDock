@@ -248,3 +248,42 @@ func TestExtractAndroidMotionPhoto(t *testing.T) {
 		t.Fatal("EXIF stripping after Motion Photo extraction failed")
 	}
 }
+
+func TestStatsBufferAggregationAndSnapshot(t *testing.T) {
+	s := &Server{}
+	req1 := httptest.NewRequest(http.MethodGet, "/i/abc.jpg", nil)
+	req1.Header.Set("Referer", "https://Blog.Example.com/post/1")
+	s.recordImageView("id-1", req1, false)
+	s.recordImageView("id-1", req1, false)
+
+	// HEAD requests should be ignored.
+	headReq := httptest.NewRequest(http.MethodHead, "/i/abc.jpg", nil)
+	s.recordImageView("id-1", headReq, false)
+
+	// Live photo view without referer -> (direct)
+	liveReq := httptest.NewRequest(http.MethodGet, "/v/abc.mov", nil)
+	s.recordImageView("id-1", liveReq, true)
+
+	// Hotlink block
+	badReq := httptest.NewRequest(http.MethodGet, "/i/abc.jpg", nil)
+	badReq.Header.Set("Referer", "https://scraper.evil.test/page")
+	s.recordHotlinkBlocked(badReq)
+
+	snap := s.takeStatsSnapshot()
+	if snap.dailyViews != 2 || snap.dailyLiveViews != 1 || snap.dailyBlocked != 1 {
+		t.Fatalf("unexpected daily counters: %+v", snap)
+	}
+	if snap.imageViews["id-1"] != 2 {
+		t.Fatalf("expected 2 views for id-1, got %d", snap.imageViews["id-1"])
+	}
+	if snap.refererHits["blog.example.com"] != 2 || snap.refererHits["(direct)"] != 1 {
+		t.Fatalf("unexpected referer hits: %+v", snap.refererHits)
+	}
+	if snap.refererBlocked["scraper.evil.test"] != 1 {
+		t.Fatalf("unexpected referer blocks: %+v", snap.refererBlocked)
+	}
+	// Buffer must be reset after taking snapshot
+	if next := s.takeStatsSnapshot(); !next.empty() {
+		t.Fatalf("expected empty buffer after snapshot, got %+v", next)
+	}
+}

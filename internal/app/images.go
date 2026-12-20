@@ -896,6 +896,7 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+	s.recordImageView(id, r, false)
 	if link := b.PublicURL(entry.key); link != "" {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.Redirect(w, r, link, http.StatusTemporaryRedirect)
@@ -960,6 +961,7 @@ func (s *Server) serveLiveVideo(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+	s.recordImageView(id, r, true)
 	if link := b.PublicURL(entry.liveVideoKey); link != "" {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.Redirect(w, r, link, http.StatusTemporaryRedirect)
@@ -1116,13 +1118,18 @@ func (s *Server) createThumbnail(ctx context.Context, entry cachedImage, target 
 }
 
 func (s *Server) CleanupLoop(ctx context.Context) {
-	ticker := time.NewTicker(10 * time.Minute)
-	defer ticker.Stop()
+	cleanupTicker := time.NewTicker(10 * time.Minute)
+	statsTicker := time.NewTicker(30 * time.Second)
+	defer cleanupTicker.Stop()
+	defer statsTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			s.flushStats(context.Background())
 			return
-		case <-ticker.C:
+		case <-statsTicker.C:
+			s.flushStats(ctx)
+		case <-cleanupTicker.C:
 			s.cleanup(ctx)
 		}
 	}
@@ -1135,6 +1142,8 @@ func (s *Server) cleanup(parent context.Context) {
 	s.lastCleanupMu.Lock()
 	s.lastCleanupAt = &now
 	s.lastCleanupMu.Unlock()
+	s.flushStats(ctx)
+	s.pruneOldStats(ctx)
 	_, _ = s.db.Exec(ctx, "DELETE FROM sessions WHERE expires_at<NOW()")
 	rows, err := s.db.Query(ctx, "SELECT id FROM images WHERE state IN ('pending','deleting') AND created_at<NOW()-INTERVAL '1 hour' LIMIT 100")
 	if err != nil {
