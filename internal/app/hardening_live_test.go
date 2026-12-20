@@ -184,3 +184,67 @@ func TestGzipMiddlewareSelectiveCompression(t *testing.T) {
 		t.Fatalf("gzip decoded body mismatch: err=%v", err)
 	}
 }
+
+func buildMinimalMP4() []byte {
+	var buf bytes.Buffer
+	// ftyp box (20 bytes)
+	_ = binary.Write(&buf, binary.BigEndian, uint32(20))
+	buf.WriteString("ftypmp42")
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0))
+	buf.WriteString("isom")
+	// mdat box (16 bytes)
+	_ = binary.Write(&buf, binary.BigEndian, uint32(16))
+	buf.WriteString("mdat")
+	buf.Write([]byte{1, 2, 3, 4, 5, 6, 7, 8})
+	// moov box (16 bytes)
+	_ = binary.Write(&buf, binary.BigEndian, uint32(16))
+	buf.WriteString("moov")
+	buf.Write([]byte{0, 0, 0, 8, 'm', 'v', 'h', 'd'})
+	return buf.Bytes()
+}
+
+func TestExtractAndroidMotionPhoto(t *testing.T) {
+	baseJPEG := buildTestJPEGWithEXIFAndComment(t, 6, "GPS_TEST")
+	mp4 := buildMinimalMP4()
+
+	// 1. Plain JPEG must NOT be falsely detected as a Motion Photo
+	if _, _, ok := extractAndroidMotionPhoto(baseJPEG); ok {
+		t.Fatal("plain JPEG should not be detected as Motion Photo")
+	}
+
+	// 2. Standard Android Motion Photo (Pixel / Xiaomi / OPPO / vivo): [JPEG][MP4]
+	pixelMotion := append(append([]byte{}, baseJPEG...), mp4...)
+	still, video, ok := extractAndroidMotionPhoto(pixelMotion)
+	if !ok {
+		t.Fatal("expected standard Android Motion Photo to be detected")
+	}
+	if !bytes.Equal(still, baseJPEG) {
+		t.Fatalf("still JPEG mismatch: got %d bytes, want %d", len(still), len(baseJPEG))
+	}
+	if !bytes.Equal(video, mp4) {
+		t.Fatalf("extracted MP4 mismatch: got %d bytes, want %d", len(video), len(mp4))
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(still)); err != nil {
+		t.Fatalf("extracted still JPEG failed to decode: %v", err)
+	}
+
+	// 3. Samsung Motion Photo: [JPEG]MotionPhoto_Data[MP4]
+	samsungMotion := append(append([]byte{}, baseJPEG...), []byte("MotionPhoto_Data")...)
+	samsungMotion = append(samsungMotion, mp4...)
+	still, video, ok = extractAndroidMotionPhoto(samsungMotion)
+	if !ok {
+		t.Fatal("expected Samsung Motion Photo to be detected")
+	}
+	if !bytes.Equal(still, baseJPEG) {
+		t.Fatalf("Samsung still JPEG should exclude MotionPhoto_Data separator")
+	}
+	if !bytes.Equal(video, mp4) {
+		t.Fatalf("Samsung extracted MP4 mismatch")
+	}
+
+	// 4. Combining extraction + EXIF stripping preserves Orientation=6 and strips GPS
+	stripped, changed := stripJPEGMetadata(still)
+	if !changed || bytes.Contains(stripped, []byte("GPS_TEST")) {
+		t.Fatal("EXIF stripping after Motion Photo extraction failed")
+	}
+}

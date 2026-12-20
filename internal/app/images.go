@@ -15,7 +15,6 @@ import (
 	_ "image/png"
 	"io"
 	"log/slog"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"path"
@@ -170,41 +169,16 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	settings := s.loadSettings(r.Context())
-	var uploadReader io.Reader = reader
-	uploadSize := file.Size
-	var sum string
-	if format == "jpeg" && settings.StripEXIF {
-		raw, readErr := io.ReadAll(io.LimitReader(reader, s.cfg.MaxUploadBytes+1))
-		if readErr != nil {
-			return readErr
-		}
-		if stripped, changed := stripJPEGMetadata(raw); changed {
-			raw = stripped
-		}
-		digest := sha256.Sum256(raw)
-		sum = hex.EncodeToString(digest[:])
-		uploadSize = int64(len(raw))
-		uploadReader = bytes.NewReader(raw)
-	} else {
-		hash := sha256.New()
-		if _, err = io.Copy(hash, reader); err != nil {
-			return err
-		}
-		sum = hex.EncodeToString(hash.Sum(nil))
-		if _, err = reader.Seek(0, 0); err != nil {
-			return err
-		}
-	}
 
 	// Optional Apple Live Photo companion video (.MOV / .MP4)
-	var liveFile *multipart.FileHeader
-	var liveReader multipart.File
+	var liveReader io.Reader
 	var liveExt, liveMime string
+	var liveSize int64
 	if liveFiles := r.MultipartForm.File["live_video"]; len(liveFiles) > 0 {
 		if len(liveFiles) != 1 {
 			return problem(400, "invalid_live_video", "每张实况照片仅支持绑定一个伴生视频。")
 		}
-		liveFile = liveFiles[0]
+		liveFile := liveFiles[0]
 		if liveFile.Size < 1 || liveFile.Size > s.cfg.MaxUploadBytes {
 			return problem(413, "live_video_too_large", "实况伴生视频大小超过配置上限。")
 		}
@@ -224,6 +198,45 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		liveReader = lf
+		liveSize = liveFile.Size
+	}
+
+	var uploadReader io.Reader = reader
+	uploadSize := file.Size
+	var sum string
+	if format == "jpeg" {
+		raw, readErr := io.ReadAll(io.LimitReader(reader, s.cfg.MaxUploadBytes+1))
+		if readErr != nil {
+			return readErr
+		}
+		// Auto-detect Android Motion Photos (Pixel, Xiaomi, Samsung, OPPO, vivo, etc.)
+		if liveReader == nil {
+			if still, mp4, isMotion := extractAndroidMotionPhoto(raw); isMotion {
+				raw = still
+				liveReader = bytes.NewReader(mp4)
+				liveSize = int64(len(mp4))
+				liveExt = "mp4"
+				liveMime = "video/mp4"
+			}
+		}
+		if settings.StripEXIF {
+			if stripped, changed := stripJPEGMetadata(raw); changed {
+				raw = stripped
+			}
+		}
+		digest := sha256.Sum256(raw)
+		sum = hex.EncodeToString(digest[:])
+		uploadSize = int64(len(raw))
+		uploadReader = bytes.NewReader(raw)
+	} else {
+		hash := sha256.New()
+		if _, err = io.Copy(hash, reader); err != nil {
+			return err
+		}
+		sum = hex.EncodeToString(hash.Sum(nil))
+		if _, err = reader.Seek(0, 0); err != nil {
+			return err
+		}
 	}
 
 	force := r.FormValue("force") == "1" || r.FormValue("force") == "true"
@@ -239,7 +252,7 @@ ORDER BY i.created_at ASC
 LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.Tags, &existing.AlbumID, &existing.AlbumName, &existing.StorageID, &existing.StorageName, &existing.MIME, &existing.Extension, &existing.Size, &existing.Width, &existing.Height, &existing.SHA256, &existing.liveVideoKey, &existing.LiveVideoSize, &existing.CreatedAt)
 	if err == nil {
 		duplicateID = existing.ID
-		if settings.DedupeMode == "reuse" && !force && (liveFile == nil || existing.liveVideoKey != "") {
+		if settings.DedupeMode == "reuse" && !force && (liveReader == nil || existing.liveVideoKey != "") {
 			s.decorateImage(&existing, false)
 			resp := map[string]any{
 				"id": existing.ID, "url": existing.URL, "thumbnail_url": existing.ThumbnailURL,
@@ -292,10 +305,8 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 	datePrefix := time.Now().UTC().Format("2006/01/02/")
 	key := datePrefix + id + "." + ext
 	var liveKey string
-	var liveSize int64
-	if liveFile != nil {
+	if liveReader != nil && liveSize > 0 {
 		liveKey = datePrefix + id + "." + liveExt
-		liveSize = liveFile.Size
 	}
 	mime := "image/" + format
 	if format == "jpeg" {

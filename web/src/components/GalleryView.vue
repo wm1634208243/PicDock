@@ -451,7 +451,7 @@ onUnmounted(() => {
     <div class="drop-overlay-inner">
       <Upload :size="36" />
       <h2>松开以上传图片</h2>
-      <p class="muted">支持 JPG、PNG、GIF、WebP，以及同名图片 + MOV/MP4 实况照片</p>
+      <p class="muted">支持 JPG、PNG、GIF、WebP 及实况照片（苹果同名图+MOV / 安卓动态 JPG）</p>
     </div>
   </div>
 
@@ -488,7 +488,7 @@ onUnmounted(() => {
     <div class="upload-icon-box"><Upload :size="22" /></div>
     <div class="upload-body">
       <h2>{{ uploading ? "正在上传，请稍候…" : "拖拽到页面任意位置、粘贴（Ctrl+V），或点击上传" }}</h2>
-      <p>支持 JPG、PNG、GIF、WebP 及苹果实况照片（同时拖入同名图片 + MOV/MP4），单文件上限 {{ maxUploadMb }} MB</p>
+      <p>支持 JPG、PNG、GIF、WebP 及实况照片（苹果同名图+MOV / 安卓动态 JPG 自动识别），单文件上限 {{ maxUploadMb }} MB</p>
       <div class="upload-options">
         <label class="upload-opt">
           <span>存储</span>
