@@ -2,7 +2,7 @@
 
 English · [简体中文](README.md)
 
-Self-hosted image hosting with browser uploads, direct image URLs, and PicGo integration. Built with Vue 3, Go, and PostgreSQL, with local disk, MinIO, Amazon S3, and Alibaba Cloud OSS storage.
+Self-hosted image hosting with browser uploads, Apple Live Photos / Android Motion Photos, direct image URLs, and PicGo integration. Built with Vue 3, Go, and PostgreSQL, with local disk, MinIO, Amazon S3, Alibaba Cloud OSS, and GitHub / Gitee repository storage.
 
 ## Screenshots
 
@@ -15,22 +15,25 @@ Self-hosted image hosting with browser uploads, direct image URLs, and PicGo int
 | ![Dense admin skin](docs/screenshots/gallery-dense.png) | ![Photo skin and appearance popover](docs/screenshots/gallery-photo-popover.png) |
 | **Non-blocking Docked Theme Studio (Topbar & Glass)** | **Public Gallery SPA (Masonry & Album Filter)** |
 | ![Docked theme studio drawer](docs/screenshots/skin-studio-drawer.png) | ![Public gallery SPA](docs/screenshots/public-gallery.png) |
-| **Integration Guide & In-App Docs (PicGo Download)** | |
-| ![Integration guide and docs](docs/screenshots/guide-docs.png) | |
+| **Integration Guide & In-App Docs (PicGo Download)** | **Analytics Dashboard (Trends, Breakdown & Top Assets)** |
+| ![Integration guide and docs](docs/screenshots/guide-docs.png) | ![Analytics dashboard](docs/screenshots/stats-dashboard.png) |
+| **Custom Avatar (Gallery Picker & Circular Cropper)** | **Security & Diagnostics (2FA, Restore & Audit Logs)** |
+| ![Custom avatar picker and cropper](docs/screenshots/avatar-cropper.png) | ![Security settings and audit logs](docs/screenshots/settings-security.png) |
 
 ## Features
 
-- **Fast uploads**: Full-window drag-and-drop, **`Ctrl+V / Cmd+V` clipboard paste**, concurrent multi-file uploads with progress bars and per-file retries, optional browser-side WebP conversion (GIFs preserved), and optional SHA-256 deduplication (`reuse`).
-- **Organization & views**: Independent **Grid / Table views**, thumbnail zoom slider (140–380 px), `cover` / `contain` toggle, albums, tags, editable alt text, search across filename/alt/tags, format/storage/album filters, sorting, and `← / →` detail navigation.
-- **Sharing**: Copy direct URLs, Markdown, HTML `<img>`, BBCode, or a custom template; configurable auto-copy mode (`all` / `single` / `off`); batch copy and batch move to album.
-- **Recycle bin**: Deleting moves images to the recycle bin (public `/i/` and `/t/` return 404 immediately, private cached thumbnails for admins). Supports configurable auto-purge days (`0` to disable, or `1–365`), restore, batch physical purge, and empty trash.
-- **Multi-storage**: Local disk, MinIO, Amazon S3 / S3-compatible services, and Alibaba Cloud OSS. Edit endpoint/public URL/credentials (leave blank to keep saved keys), test connections before saving, copy Storage IDs, view active/trash byte stats, and **migrate images across storages**.
+- **Fast uploads & Live / Motion Photos**: Full-window drag-and-drop, **`Ctrl+V / Cmd+V` clipboard paste**, concurrent multi-file uploads with progress bars and per-file retries, optional browser-side WebP conversion (preserves GIFs & Live/Motion Photos), optional SHA-256 deduplication (`reuse`), and **lossless JPEG EXIF/GPS privacy stripping (preserving Orientation)**. Native support for **Apple Live Photos** (auto-pairing matching still + `.MOV`/`.MP4`) and **Android Motion Photos** (auto-extracting embedded MP4s from Pixel, Xiaomi, Samsung, OPPO, vivo, and UltraHDR JPEGs), served via `/v/{file}` with full HTTP Range support across all storages (iOS Safari compatible), LIVE badges, and hover/long-press playback.
+- **Organization, views & mobile polish**: Independent **Grid / Table views**, thumbnail zoom slider (140–380 px), `cover` / `contain` toggle, albums, tags, editable alt text, search across filename/alt/tags, format/storage/album filters, sorting, `← / →` detail navigation, and responsive mobile layout (`≤640px` 2-column grid, compact stats strip, `dvh` modals).
+- **Sharing & batch ZIP download**: Copy direct URLs, Markdown, HTML `<img>`, BBCode, or a custom template; configurable auto-copy mode (`all` / `single` / `off`); batch copy, batch move to album, and **streaming batch ZIP download** (`zip.Store`, auto-includes Live companion videos).
+- **Lightweight analytics dashboard**: In-memory aggregation with 30-second batched DB flushes (90-day retention, automatically excludes admin console self-views), visualizing 7/30/90-day upload & view trends, format/storage breakdown, Top 10 viewed/largest images, and referer/hotlink-block stats.
+- **Recycle bin**: Deleting moves images to the recycle bin (public `/i/`, `/t/`, `/v/` return 404 immediately, private cached thumbnails for admins). Supports configurable auto-purge days (`0` to disable, or `1–365`), restore, batch physical purge, and empty trash.
+- **Multi-storage**: Local disk, MinIO, Amazon S3 / S3-compatible services, Alibaba Cloud OSS, and **GitHub / Gitee repositories**. Edit endpoint/public URL/credentials (leave blank to keep saved keys), test connections before saving, copy Storage IDs, view active/trash byte stats, and **migrate images across storages**.
 - **Tokens & PicGo**: Upload tokens support optional default storage binding and expiration. Download **`picgo-plugin-picdock.zip`** directly from **Integration Guide** (with a pre-filled `PUBLIC_URL` README) and browse the built-in **API reference, multi-language upload snippets, and theme developer docs** in-app.
 - **Five built-in skins + custom admin skin packs**: Preserves all five original skins (`magazine`, `soft`, `dark`, `dense`, `photo`) plus `system`, accessible from the top-right appearance popover along with navigation layout (**sidebar / topbar**), view mode, zoom, and fit controls. Includes a **non-blocking docked theme studio drawer** (left/right dock toggle & collapse-to-peek full-page preview for layout, font family, density, flat/border/shadow/glass surfaces, **composable structural axes** `gallery_layout` / `nav_style` / `control_shape`, colors, wallpaper with blur & tint, safe custom CSS), declarative `config_schema` options, **`.zip` / `.json` skin-pack upload & export** (`picdock-theme.json`, `theme.css`, `preview.png`, wallpaper, `.woff2` fonts stored under `UPLOAD_DIR/.themes/<id>`), and HTTPS GitHub remote install—no third-party JS executed.
 - **Public gallery & pluggable SPA theme packs**: The admin console is locked at **`/admin/`** while `/` serves the public gallery (disabled by default, redirecting `/` to `/admin/`; when enabled, exposes either only public-flagged albums or all non-trashed images). Upload full compiled SPA `.zip` archives (`picdock-spa-theme.json` + `dist/`) built with any framework (React/Vue/Svelte/vanilla JS), install from GitHub latest releases, configure via `managed`/`raw`/`redirect` schemas, receive server-injected `window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`, or start from the embedded default gallery template. See the [Theme & Skin Pack Developer Guide](docs/theme-development.en.md).
-- **Security & deployment**: PostgreSQL metadata, AES-256-GCM encrypted storage credentials, SHA-256 hashed upload tokens, proxy-aware login rate limiting, Docker Compose deployment, and optional prebuilt GHCR images.
+- **Security, avatar, backup restore & deployment**: Click the bottom-left avatar to **pick from the gallery, upload a local image, or paste a URL with an interactive circular cropper**; built-in **TOTP 2FA**, **security audit logs (180-day retention)**, **JSON metadata export & one-click idempotent restore**, configurable `Cache-Control` TTL for `/i/`, `/t/`, `/v/`, session-bound HMAC CSRF tokens, same-origin public-SPA/admin API isolation, link-local SSRF protection, AES-256-GCM encrypted storage credentials & TOTP secrets, Docker Compose deployment, and prebuilt GHCR images.
 
-This release targets single-administrator deployments. Supported formats are JPEG, PNG, GIF, and WebP. The default upload limit is 20 MB per image, configurable from 1 to 512 MB. Upload validation checks the image format and dimensions, with a 100-megapixel limit.
+This release targets single-administrator deployments. Supported formats are JPEG, PNG, GIF, WebP, and Live Photo companion videos (`.MOV`/`.MP4`). The default upload limit is 20 MB per file, configurable from 1 to 512 MB. Uploads use constant-memory streaming validation with a 100-megapixel limit.
 
 ## Quick start
 
@@ -44,15 +47,16 @@ cp .env.example .env
 
 Edit `.env` and fill in the required settings below. Run the password generation commands and paste their output into the file.
 
-| Variable            | Configuration                                                                     |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `PUBLIC_URL`        | `http://localhost:8080` locally, or `https://img.example.com` in production       |
-| `ADMIN_USERNAME`    | Initial administrator username, defaults to `admin`                               |
-| `ADMIN_PASSWORD`    | Initial administrator password, 12–72 bytes, generate with `openssl rand -hex 24` |
-| `ENCRYPTION_KEY`    | Run `openssl rand -base64 32` and save the entire output line                     |
-| `POSTGRES_PASSWORD` | Generate a separate password with `openssl rand -hex 24`                          |
-| `APP_PORT`          | Host port published by Compose, defaults to `8080`, maps to container port 8080   |
-| `MAX_UPLOAD_MB`     | Per-image upload size limit in MB, defaults to `20`, valid range 1–512            |
+| Variable            | Configuration                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`        | `http://localhost:8080` locally, or `https://img.example.com` in production                    |
+| `ADMIN_USERNAME`    | Initial administrator username, defaults to `admin`                                            |
+| `ADMIN_PASSWORD`    | Initial administrator password, 12–72 bytes, generate with `openssl rand -hex 24`              |
+| `ENCRYPTION_KEY`    | Run `openssl rand -base64 32` and save the entire output line                                  |
+| `POSTGRES_PASSWORD` | Generate a separate password with `openssl rand -hex 24`                                       |
+| `APP_PORT`          | Host port published by Compose, defaults to `8080`, maps to container port 8080                |
+| `MAX_UPLOAD_MB`     | Per-file upload size limit in MB, defaults to `20`, valid range 1–512                          |
+| `TRUST_PROXY`       | Trust `X-Real-IP`/`X-Forwarded-For` from loopback/private reverse proxies, defaults to `true`  |
 
 `POSTGRES_USER` and `POSTGRES_DB` both default to `picdock`. Compose uses a database connection URL. A hexadecimal password generated above works directly. If a custom password contains URL-reserved characters, percent-encode the password in the connection URL.
 
@@ -64,7 +68,7 @@ docker compose logs -f app
 
 Open `PUBLIC_URL/admin/` (when the public gallery is disabled, `PUBLIC_URL` automatically redirects to `/admin/`) and sign in with the administrator credentials from `.env`. Local disk is the initial default storage. Upload an image to obtain a direct URL.
 
-`PUBLIC_URL` must match the browser's actual scheme, hostname, and port. Deploy at the domain root. Changing this value affects newly returned image URLs. The initial administrator credentials are stored in PostgreSQL on first startup. Changes to the bootstrap credentials in `.env` take effect when initializing a new database. After signing in, the administrator can change the password in the web UI. New passwords must contain 12–72 bytes.
+`PUBLIC_URL` must match the browser's actual scheme, hostname, and port. Deploy at the domain root. Changing this value affects newly returned image URLs. The initial administrator credentials are stored in PostgreSQL on first startup. Changes to the bootstrap credentials in `.env` take effect when initializing a new database. After signing in, the administrator can change the password (12–72 bytes), enable TOTP 2FA, and customize the profile avatar in the web UI.
 
 ## Persistent data
 
@@ -80,21 +84,23 @@ PicDock/
     └── minio/       # Optional MinIO data
 ```
 
-Gallery thumbnails are generated on demand and cached in `data/uploads/.thumbnails/`. The gallery uses previews up to 480 pixels. Images larger than 40 megapixels use the original image. Deleting an image removes its cached thumbnail. The cache can be safely deleted and will be rebuilt as the gallery is viewed.
+Gallery thumbnails are generated on demand and cached in `data/uploads/.thumbnails/`. The gallery uses previews up to 480 pixels (this directory also caches remote non-seekable Live Photo videos for HTTP Range support, auto-pruned after 7 days). Images larger than 25 megapixels use the original image. Deleting an image removes its cached thumbnail and live cache. The cache can be safely deleted and will be rebuilt on demand.
 
 A one-shot `permissions` service prepares the upload directory for container UID 10001. The application container runs as a non-root user. PostgreSQL manages its directory with its own container user.
 
 ## Storage configuration
 
-Sign in, open the storage page, and add a storage instance. Create the bucket first, save the configuration, then use the connection test to verify write, read, and delete permissions before making it the default.
+Sign in, open the storage page, and add a storage instance. Create the bucket or repository first, save the configuration, then use the connection test to verify write, read, and delete permissions before making it the default.
 
-| Type                  | Endpoint                                           | Region                       | Other settings                                              |
-| --------------------- | -------------------------------------------------- | ---------------------------- | ----------------------------------------------------------- |
-| Local disk            | Automatic                                          | Automatic                    | Uses `./data/uploads/<storage-id>/`                         |
-| MinIO                 | For example `http://minio:9000`                    | Usually `us-east-1`          | Bucket, Access Key, Secret Key, automatic path-style access |
-| Amazon S3             | Optional                                           | For example `ap-southeast-1` | Bucket, Access Key, Secret Key                              |
-| S3-compatible service | Provider's HTTP(S) endpoint                        | As required by the provider  | Optional path-style access                                  |
-| Alibaba Cloud OSS     | For example `https://oss-cn-hangzhou.aliyuncs.com` | Optional                     | Bucket, AccessKey ID, AccessKey Secret                      |
+| Type                  | Endpoint                                           | Region / Branch              | Other settings                                                    |
+| --------------------- | -------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------- |
+| Local disk            | Automatic                                          | Automatic                    | Uses `./data/uploads/<storage-id>/`                               |
+| MinIO                 | For example `http://minio:9000`                    | Usually `us-east-1`          | Bucket, Access Key, Secret Key, automatic path-style access       |
+| Amazon S3             | Optional                                           | For example `ap-southeast-1` | Bucket, Access Key, Secret Key                                    |
+| S3-compatible service | Provider's HTTP(S) endpoint                        | As required by the provider  | Optional path-style access                                        |
+| Alibaba Cloud OSS     | For example `https://oss-cn-hangzhou.aliyuncs.com` | Optional                     | Bucket, AccessKey ID, AccessKey Secret                            |
+| GitHub repository     | Optional (defaults to `https://api.github.com`)    | Branch (defaults to `main`)  | `owner/repo` and Personal Access Token (recommended ≤25 MB/file)  |
+| Gitee repository      | Optional (defaults to `https://gitee.com`)         | Branch (defaults to `main`)  | `owner/repo` and access token (recommended ≤10 MB/file)           |
 
 An endpoint contains the scheme and host, with an optional port. The path prefix is a directory inside the bucket, for example `images/blog`.
 
@@ -170,7 +176,7 @@ Run the plugin installation command from the repository root. Enter the server U
 
 ## HTTP API
 
-Use `POST /api/upload` with `multipart/form-data`. The image file field is `file`; `storage_id` is optional.
+Use `POST /api/upload` with `multipart/form-data`. The image file field is `file`; `live_video` (Apple Live Photo `.MOV`/`.MP4` companion), `storage_id`, `album_id`, `alt`, and `tags` are optional. Android Motion Photos are auto-detected from standard JPEG uploads.
 
 ```bash
 curl -X POST 'https://img.example.com/api/upload' \
@@ -194,70 +200,80 @@ curl -X POST 'https://img.example.com/api/upload' \
 }
 ```
 
-Upload tokens grant upload access. Management APIs authenticate with an administrator session cookie. Management requests use POST and JSON bodies.
+Upload tokens grant upload access. Management APIs authenticate with an administrator session cookie plus a session-bound CSRF token (`X-PicDock-CSRF`). Management requests use POST and JSON bodies.
 
 Public routes support GET and HEAD without authentication.
 
-| Route           | Purpose                                                         |
-| --------------- | --------------------------------------------------------------- |
-| `/healthz`      | Health check; returns 200 when the service is up                |
-| `/i/{file}`     | Full image URL; `{file}` is `<uuid>.<extension>`                |
-| `/t/{file}`     | Gallery thumbnail; same filename format as the full image route |
+| Route           | Purpose                                                               |
+| --------------- | --------------------------------------------------------------------- |
+| `/healthz`      | Health check; returns 200 when the service is up                      |
+| `/i/{file}`     | Full image URL; `{file}` is `<uuid>.<extension>`                      |
+| `/t/{file}`     | Gallery thumbnail; same filename format as the full image route       |
+| `/v/{file}`     | Live / Motion Photo companion video (`.mov`/`.mp4`) with HTTP Range   |
 
-| Endpoint                    | Request body                                                                                        | Purpose                                                     |
-| --------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `/api/login`                | `{"username":"admin","password":"..."}`                                                             | Sign in and set the session cookie                          |
-| `/api/logout`               | `{}`                                                                                                | End the current session                                     |
-| `/api/session`              | `{}`                                                                                                | Return username, public URL, upload limit, and version      |
-| `/api/password`             | `{"current_password":"...","new_password":"..."}`                                                   | Update administrator password (12–72 bytes)                 |
-| `/api/images/list`          | `{"page":1,"search":"","storage_id":"","album_id":"","format":"","sort":"newest","trashed":false}`  | Query gallery or recycle bin, 24 per page                   |
-| `/api/images/update`        | `{"id":"...","filename":"...","alt":"...","tags":[],"album_id":""}`                                 | Update filename, alt text, tags, or album                   |
-| `/api/images/delete`        | `{"id":"..."}`                                                                                      | Soft-delete image into recycle bin (public routes 404)      |
-| `/api/images/batch-delete`  | `{"ids":["..."]}`                                                                                   | Move up to 100 images to recycle bin                        |
-| `/api/images/batch-album`   | `{"ids":["..."],"album_id":"..."}`                                                                  | Move up to 100 images to an album                           |
-| `/api/images/restore`       | `{"ids":["..."]}`                                                                                   | Restore images from recycle bin                             |
-| `/api/images/purge`         | `{"ids":["..."]}`                                                                                   | Physically delete specified images from storage and DB      |
-| `/api/trash/empty`          | `{}`                                                                                                | Empty recycle bin and physically delete all files           |
-| `/api/trash/settings`       | `{"retention_days":30}`                                                                             | Get or set auto-purge retention days (0 = never)            |
-| `/api/trash/preview/{file}` | GET                                                                                                 | Admin-only cached trash thumbnail (`?full=1` for original)  |
-| `/api/albums/list`          | `{}`                                                                                                | List albums and active image counts                         |
-| `/api/albums/create`        | `{"name":"Blog"}`                                                                                   | Create an album                                             |
-| `/api/albums/rename`        | `{"id":"...","name":"Notes"}`                                                                       | Rename an album                                             |
-| `/api/albums/delete`        | `{"id":"..."}`                                                                                      | Delete an album (images become uncategorized)               |
-| `/api/storages/list`        | `{}`                                                                                                | List storages, IDs, active/trash counts, and byte totals    |
-| `/api/storages/create`      | `{"name":"Blog","kind":"s3","config":{...}}`                                                        | Create storage                                              |
-| `/api/storages/update`      | `{"id":"...","name":"Blog","config":{...}}`                                                         | Update storage (blank keys preserve saved secrets)          |
-| `/api/storages/default`     | `{"id":"..."}`                                                                                      | Select default storage                                      |
-| `/api/storages/test`        | `{"id":"..."}`                                                                                      | Write, read, and delete a temporary test object             |
-| `/api/storages/test-config` | `{"kind":"s3","config":{...}}`                                                                      | Test an unsaved storage configuration                       |
-| `/api/storages/migrate`     | `{"source_id":"...","target_id":"...","limit":20}`                                                  | Batch migrate images from one storage to another            |
-| `/api/storages/delete`      | `{"id":"..."}`                                                                                      | Remove an empty, non-default storage instance               |
-| `/api/tokens/list`          | `{}`                                                                                                | List upload tokens, bound storages, and expirations         |
-| `/api/tokens/create`        | `{"name":"PicGo","storage_id":"","expires_days":0}`                                                 | Create a token and return its plaintext once                |
-| `/api/tokens/revoke`        | `{"id":"..."}`                                                                                      | Revoke an upload token                                      |
-| `/api/settings`             | `{"trash_retention_days":30,"dedupe_mode":"off","hotlink_allowlist":"","custom_copy_template":"..."}` | Get or update server policies                               |
-| `/api/skins/list`           | `{}`                                                                                                | List installed custom themes / theme packs                  |
-| `/api/skins/save`           | `{"id":"","name":"Aurora","layout":"topbar","surface_style":"glass",...}`                           | Create/update a custom theme or save theme options          |
-| `/api/skins/upload`         | `multipart/form-data` (`file`)                                                                      | Upload and validate a `.zip` or `.json` theme pack (≤12 MB) |
-| `/api/skins/install-url`    | `{"url":"https://raw.githubusercontent.com/..."}`                                                   | Install a theme pack from an HTTPS GitHub URL               |
-| `/api/skins/export`         | GET `?id=<id>`                                                                                      | Export a theme as a `.picdock-theme.zip` archive            |
-| `/api/skins/delete`         | `{"id":"..."}`                                                                                      | Delete a custom theme and its `.themes/<id>` assets         |
-| `/theme-assets/{id}/{path}` | GET (public)                                                                                        | Serve preview images, wallpapers, and `.woff2` fonts        |
-| `/api/albums/visibility`    | `{"id":"...","is_public":true}`                                                                     | Toggle album visibility on the public gallery               |
-| `/api/spa-themes/list`      | `{}`                                                                                                | List embedded default and installed SPA theme packs         |
-| `/api/spa-themes/upload`    | `multipart/form-data` (`file`)                                                                      | Upload a `.zip` SPA theme pack (≤32 MB)                     |
-| `/api/spa-themes/install-url` | `{"url":"https://github.com/owner/repo"}`                                                         | Install an SPA theme pack from a GitHub release or zip URL  |
-| `/api/spa-themes/activate`  | `{"short":"..."}`                                                                                   | Switch the active public gallery SPA theme at `/`           |
-| `/api/spa-themes/settings`  | `{"short":"...","data":{...}}`                                                                      | Persist `managed` SPA theme configuration values            |
-| `/api/spa-themes/delete`    | `{"short":"..."}`                                                                                   | Delete a custom SPA theme pack and its `dist/` directory    |
-| `/api/spa-themes/template`  | GET                                                                                                 | Download the starter SPA theme `.zip` template              |
-| `/api/guide/picgo-plugin`   | GET                                                                                                 | Download `picgo-plugin-picdock.zip` pre-filled with `PUBLIC_URL` |
-| `/api/docs/theme-development` | GET `?lang=zh\|en`                                                                                | Read embedded theme & SPA pack developer docs (Markdown)    |
-| `/api/public/site`          | GET (public)                                                                                        | Public gallery status, metadata, and active theme config    |
-| `/api/public/albums`        | GET (public)                                                                                        | List public albums and cover thumbnails                     |
-| `/api/public/images`        | GET (public `?page=&album_id=&q=`)                                                                  | Paginate public images (excludes trash & private albums)    |
-| `/api/system/info`          | `{}`                                                                                                | Diagnostics: version, usage, disk free space, last cleanup  |
-| `/api/system/export`        | GET                                                                                                 | Download JSON metadata backup (no secrets or token hashes)  |
+| Endpoint                    | Request body                                                                                                                    | Purpose                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `/api/login`                | `{"username":"admin","password":"...","totp_code":""}`                                                                          | Sign in and set session cookie (pass 6-digit code when 2FA enabled) |
+| `/api/logout`               | `{}`                                                                                                                            | End the current session                                             |
+| `/api/session`              | `{}`                                                                                                                            | Return username, avatar, CSRF token, 2FA status, and version        |
+| `/api/password`             | `{"current_password":"...","new_password":"..."}`                                                                               | Update administrator password (12–72 bytes)                         |
+| `/api/avatar`               | `{"avatar_url":"..."}`                                                                                                          | Update custom avatar (image data URI, `/i/`, or HTTPS URL; `""` resets) |
+| `/api/2fa/status`           | `{}`                                                                                                                            | Check whether TOTP 2FA is enabled                                   |
+| `/api/2fa/setup`            | `{}`                                                                                                                            | Generate TOTP secret and `otpauth://` provisioning URI              |
+| `/api/2fa/enable`           | `{"code":"123456"}`                                                                                                             | Verify 6-digit TOTP code and enable 2FA                             |
+| `/api/2fa/disable`          | `{"password":"...","code":"123456"}`                                                                                            | Verify password + TOTP code and disable 2FA                         |
+| `/api/audit/list`           | `{"limit":50}`                                                                                                                  | List recent security audit logs (180-day retention)                 |
+| `/api/images/list`          | `{"page":1,"search":"","storage_id":"","album_id":"","format":"","sort":"newest","trashed":false}`                              | Query gallery or recycle bin, 24 per page                           |
+| `/api/images/update`        | `{"id":"...","filename":"...","alt":"...","tags":[],"album_id":""}`                                                             | Update filename, alt text, tags, or album                           |
+| `/api/images/delete`        | `{"id":"..."}`                                                                                                                  | Soft-delete image into recycle bin (public routes 404)              |
+| `/api/images/batch-delete`  | `{"ids":["..."]}`                                                                                                               | Move up to 100 images to recycle bin                                |
+| `/api/images/batch-album`   | `{"ids":["..."],"album_id":"..."}`                                                                                              | Move up to 100 images to an album                                   |
+| `/api/images/batch-download` | `{"ids":["..."]}`                                                                                                              | Stream a ZIP archive of up to 100 images (includes Live videos)     |
+| `/api/images/restore`       | `{"ids":["..."]}`                                                                                                               | Restore images from recycle bin                                     |
+| `/api/images/purge`         | `{"ids":["..."]}`                                                                                                               | Physically delete specified images from storage and DB              |
+| `/api/trash/empty`          | `{}`                                                                                                                            | Empty recycle bin and physically delete all files                   |
+| `/api/trash/settings`       | `{"retention_days":30}`                                                                                                         | Get or set auto-purge retention days (0 = never)                    |
+| `/api/trash/preview/{file}` | GET                                                                                                                             | Admin-only cached trash thumbnail (`?full=1` for original)          |
+| `/api/albums/list`          | `{}`                                                                                                                            | List albums and active image counts                                 |
+| `/api/albums/create`        | `{"name":"Blog"}`                                                                                                               | Create an album                                                     |
+| `/api/albums/rename`        | `{"id":"...","name":"Notes"}`                                                                                                   | Rename an album                                                     |
+| `/api/albums/delete`        | `{"id":"..."}`                                                                                                                  | Delete an album (images become uncategorized)                       |
+| `/api/storages/list`        | `{}`                                                                                                                            | List storages, IDs, active/trash counts, and byte totals            |
+| `/api/storages/create`      | `{"name":"Blog","kind":"s3","config":{...}}`                                                                                    | Create storage (`local`/`minio`/`s3`/`oss`/`github`/`gitee`)        |
+| `/api/storages/update`      | `{"id":"...","name":"Blog","config":{...}}`                                                                                     | Update storage (blank keys preserve saved secrets)                  |
+| `/api/storages/default`     | `{"id":"..."}`                                                                                                                  | Select default storage                                              |
+| `/api/storages/test`        | `{"id":"..."}`                                                                                                                  | Write, read, and delete a temporary test object                     |
+| `/api/storages/test-config` | `{"kind":"s3","config":{...}}`                                                                                                  | Test an unsaved storage configuration                               |
+| `/api/storages/migrate`     | `{"source_id":"...","target_id":"...","limit":20}`                                                                              | Batch migrate images & Live videos across storages                  |
+| `/api/storages/delete`      | `{"id":"..."}`                                                                                                                  | Remove an empty, non-default storage instance                       |
+| `/api/tokens/list`          | `{}`                                                                                                                            | List upload tokens, bound storages, and expirations                 |
+| `/api/tokens/create`        | `{"name":"PicGo","storage_id":"","expires_days":0}`                                                                             | Create a token and return its plaintext once                        |
+| `/api/tokens/revoke`        | `{"id":"..."}`                                                                                                                  | Revoke an upload token                                              |
+| `/api/settings`             | `{"trash_retention_days":30,"dedupe_mode":"off","strip_exif":true,"image_cache_seconds":300,"hotlink_allowlist":"","custom_copy_template":"..."}` | Get or update server policies                          |
+| `/api/stats/overview`       | `{"days":30}`                                                                                                                   | 7/30/90-day upload & view trends, breakdown, top images & referers  |
+| `/api/skins/list`           | `{}`                                                                                                                            | List installed custom themes / theme packs                          |
+| `/api/skins/save`           | `{"id":"","name":"Aurora","layout":"topbar","surface_style":"glass",...}`                                                       | Create/update a custom theme or save theme options                  |
+| `/api/skins/upload`         | `multipart/form-data` (`file`)                                                                                                  | Upload and validate a `.zip` or `.json` theme pack (≤12 MB)         |
+| `/api/skins/install-url`    | `{"url":"https://raw.githubusercontent.com/..."}`                                                                               | Install a theme pack from an HTTPS GitHub URL                       |
+| `/api/skins/export`         | GET `?id=<id>`                                                                                                                  | Export a theme as a `.picdock-theme.zip` archive                    |
+| `/api/skins/delete`         | `{"id":"..."}`                                                                                                                  | Delete a custom theme and its `.themes/<id>` assets                 |
+| `/theme-assets/{id}/{path}` | GET (public)                                                                                                                    | Serve preview images, wallpapers, and `.woff2` fonts                |
+| `/api/albums/visibility`    | `{"id":"...","is_public":true}`                                                                                                 | Toggle album visibility on the public gallery                       |
+| `/api/spa-themes/list`      | `{}`                                                                                                                            | List embedded default and installed SPA theme packs                 |
+| `/api/spa-themes/upload`    | `multipart/form-data` (`file`)                                                                                                  | Upload a `.zip` SPA theme pack (≤32 MB)                             |
+| `/api/spa-themes/install-url` | `{"url":"https://github.com/owner/repo"}`                                                                                     | Install an SPA theme pack from a GitHub release or zip URL          |
+| `/api/spa-themes/activate`  | `{"short":"..."}`                                                                                                               | Switch the active public gallery SPA theme at `/`                   |
+| `/api/spa-themes/settings`  | `{"short":"...","data":{...}}`                                                                                                  | Persist `managed` SPA theme configuration values                    |
+| `/api/spa-themes/delete`    | `{"short":"..."}`                                                                                                               | Delete a custom SPA theme pack and its `dist/` directory            |
+| `/api/spa-themes/template`  | GET                                                                                                                             | Download the starter SPA theme `.zip` template                      |
+| `/api/guide/picgo-plugin`   | GET                                                                                                                             | Download `picgo-plugin-picdock.zip` pre-filled with `PUBLIC_URL`    |
+| `/api/docs/theme-development` | GET `?lang=zh\|en`                                                                                                            | Read embedded theme & SPA pack developer docs (Markdown)            |
+| `/api/public/site`          | GET (public)                                                                                                                    | Public gallery status, metadata, and active theme config            |
+| `/api/public/albums`        | GET (public)                                                                                                                    | List public albums and cover thumbnails                             |
+| `/api/public/images`        | GET (public `?page=&album_id=&q=`)                                                                                              | Paginate public images (excludes trash & private albums)            |
+| `/api/system/info`          | `{}`                                                                                                                            | Diagnostics: version, usage, disk free space, last cleanup          |
+| `/api/system/export`        | GET                                                                                                                             | Download JSON metadata backup (no secrets or token hashes)          |
+| `/api/system/import`        | Exported JSON backup payload                                                                                                    | Idempotently restore settings, albums, skins, SPA configs & images  |
 
 Storage `config` accepts `endpoint`, `region`, `bucket`, `access_key`, `secret_key`, `prefix`, `public_url`, and `path_style`. Error responses use `{"success":false,"error":{"code":"...","message":"..."}}`.
 

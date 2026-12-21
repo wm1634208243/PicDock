@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 简体中文
 
-自托管图床，支持网页上传、图片直链和 PicGo。使用 Vue 3、Go 与 PostgreSQL，可将图片保存在本地磁盘、MinIO、Amazon S3 或阿里云 OSS。
+自托管图床，支持网页上传、苹果/安卓实况照片、图片直链和 PicGo。使用 Vue 3、Go 与 PostgreSQL，可将图片保存在本地磁盘、MinIO、Amazon S3、阿里云 OSS 以及 GitHub / Gitee 仓库。
 
 ## 界面预览
 
@@ -15,22 +15,25 @@
 | ![紧凑后台](docs/screenshots/gallery-dense.png) | ![照片优先与快捷皮肤面板](docs/screenshots/gallery-photo-popover.png) |
 | **无遮罩停靠主题工坊（实时预览顶栏与毛玻璃）** | **公开画廊 SPA（瀑布流 / 相册筛选）** |
 | ![无遮罩停靠主题工坊](docs/screenshots/skin-studio-drawer.png) | ![公开画廊 SPA](docs/screenshots/public-gallery.png) |
-| **接入指南与内嵌文档（直下 PicGo 插件）** | |
-| ![接入指南与内嵌文档](docs/screenshots/guide-docs.png) | |
+| **接入指南与内嵌文档（直下 PicGo 插件）** | **数据统计看板（访问/上传趋势、存储分布与热门排行）** |
+| ![接入指南与内嵌文档](docs/screenshots/guide-docs.png) | ![数据统计看板](docs/screenshots/stats-dashboard.png) |
+| **自定义头像（图片库挑选 + 圆形自由裁切）** | **账号安全与诊断（2FA 两步验证、备份恢复与审计日志）** |
+| ![自定义头像与圆形裁切](docs/screenshots/avatar-cropper.png) | ![账号安全与审计日志](docs/screenshots/settings-security.png) |
 
 ## 功能
 
-- **高效上传**：网页全屏拖拽、**`Ctrl+V / Cmd+V` 粘贴上传**、多文件并发上传（含实时进度条与失败重试）、可选浏览器端自动转 WebP（保留 GIF 动图）、SHA-256 秒传去重策略。
-- **图库组织与检索**：独立的**网格 / 列表双视图**、缩略图自由缩放（140–380 px）与「完整 / 裁剪」切换；支持相册、标签、Alt 文本编辑、文件名/Alt/标签搜索、格式/存储/相册筛选及排序；详情弹窗支持 `← / →` 翻页。
-- **分享与复制**：支持直链、Markdown、HTML `<img>`、BBCode 及自定义模板；上传后可选「全部自动复制 / 仅单张复制 / 关闭」，支持批量复制、批量移动相册。
+- **高效上传与实况照片**：网页全屏拖拽、**`Ctrl+V / Cmd+V` 粘贴上传**、多文件并发上传（含实时进度条与失败重试）、可选浏览器端自动转 WebP（自动保留 GIF 动图与实况/动态照片）、SHA-256 秒传去重、**上传时无损剥离 JPEG EXIF/GPS 隐私信息（保留方向标签）**；原生支持 **Apple Live Photos**（同名前缀图片 + `.MOV`/`.MP4` 自动配对）与 **Android Motion Photos**（自动提取 Pixel/小米/三星/OPPO/vivo 动态照片及 UltraHDR 内嵌视频），独立 `/v/{file}` 接口全存储支持 HTTP Range 播放（兼容 iOS Safari），图库与弹窗支持 LIVE 角标与长按/悬停播放。
+- **图库组织、检索与移动端适配**：独立的**网格 / 列表双视图**、缩略图自由缩放（140–380 px）与「完整 / 裁剪」切换；支持相册、标签、Alt 文本编辑、文件名/Alt/标签搜索、格式/存储/相册筛选及排序；详情弹窗支持 `← / →` 翻页；640 px 以下移动端自动切换双列网格、紧凑统计条与动态视口弹窗。
+- **分享、批量操作与 ZIP 下载**：支持直链、Markdown、HTML `<img>`、BBCode 及自定义模板；上传后可选「全部自动复制 / 仅单张复制 / 关闭」，支持批量复制、批量移动相册及**批量打包 ZIP 下载**（零压缩流式打包，自动附带实况伴生视频）。
+- **数据统计看板**：内存聚合 + 30 秒异步批量刷盘（零热路径 DB 写入，自动保留 90 天，自动排除后台自身预览），可视化展示 7/30/90 天上传与访问趋势、格式与存储分布、热门外链 Top 10、最大体积文件及防盗链来源统计。
 - **回收站**：删除先移入回收站（对外直链立即返回 404，后台缩略图私密缓存），可自定义自动清空周期（永不 / 1–365 天），支持恢复、批量彻底删除与清空回收站（从存储物理删除文件）。
-- **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
+- **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS 以及 **GitHub / Gitee 仓库**；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
 - **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；管理后台「接入指南」支持**一键下载 `picgo-plugin-picdock.zip`**（内附预填当前站点 `PUBLIC_URL` 的说明），并内置 **API 参考与主题/皮肤包开发文档**（支持中英文切换、代码块复制与 `cURL / JS / Python` 上传示例）。
 - **5 套原创皮肤 + 自定义后台皮肤包**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**无遮罩侧边停靠主题工坊**（支持左右停靠切换与收起全屏预览，实时调整布局、字体、密度、扁平/描边/阴影/毛玻璃质感、**独立结构维度** `gallery_layout` 图库结构 / `nav_style` 导航形态 / `control_shape` 控件形态、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
 - **公开画廊 & 可插拔 SPA 主题包**：管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式画廊与 `.zip` 模板。详见 [主题与皮肤包开发文档](docs/theme-development.md)。
-- **安全与部署**：PostgreSQL 元数据、AES-256-GCM 加密存储凭证、SHA-256 摘要保存上传凭证、兼容反向代理的登录限流；Docker Compose 部署并支持可选 GHCR 预构建镜像。
+- **账号安全、备份恢复与部署**：支持点击左下角头像直接**从图片库挑选、本地上传或填直链并自由圆形裁切自定义头像**；内置 **TOTP 两步验证（2FA）**、**安全审计日志（保留 180 天）**、**元数据 JSON 备份导出与一键导入恢复**、可配置直链 `Cache-Control` 缓存时长、Session 绑定 HMAC CSRF 令牌、同源公开画廊与后台 API 隔离、SSRF Link-Local 拦截、AES-256-GCM 加密存储凭证与 2FA 密钥、Docker Compose 部署与 GHCR 预构建镜像。
 
-当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP，默认单文件上限 20 MB，可配置为 1–512 MB。上传时校验图片格式与尺寸，上限为一亿像素。
+当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP 及实况伴生视频（`.MOV`/`.MP4`），默认单文件上限 20 MB，可配置为 1–512 MB。上传时采用流式处理与格式/尺寸校验，上限为一亿像素。
 
 ## 快速部署
 
@@ -53,6 +56,7 @@ cp .env.example .env
 | `POSTGRES_PASSWORD` | 运行 `openssl rand -hex 24`，使用单独生成的密码                      |
 | `APP_PORT`          | 宿主机映射端口，默认 `8080`，对应容器内 8080                         |
 | `MAX_UPLOAD_MB`     | 单张图片上传大小上限（MB），默认 `20`，可设为 1–512                  |
+| `TRUST_PROXY`       | 是否信任反向代理的 `X-Real-IP`/`X-Forwarded-For`（默认 `true`，仅对内网/回环代理生效） |
 
 `POSTGRES_USER` 和 `POSTGRES_DB` 默认均为 `picdock`。Compose 使用数据库连接 URL，数据库密码建议使用上面的十六进制生成方式。自定义密码包含 URL 保留字符时，需自行对连接 URL 中的密码进行百分号编码。
 
@@ -64,7 +68,7 @@ docker compose logs -f app
 
 打开 `PUBLIC_URL/admin/`（公开画廊未开启时，访问 `PUBLIC_URL` 也会自动跳转至 `/admin/`），使用 `.env` 中的管理员账号登录。默认存储为本地磁盘，上传后即可复制图片直链。
 
-`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。登录后可在管理界面修改密码，新密码长度为 12–72 字节。
+`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。登录后可在管理界面修改密码、开启 TOTP 两步验证（2FA）及更换个人头像，新密码长度为 12–72 字节。
 
 ## 数据目录
 
@@ -80,21 +84,23 @@ PicDock/
     └── minio/       # 可选 MinIO 数据
 ```
 
-图库缩略图按需生成并缓存在 `data/uploads/.thumbnails/`，列表最多显示 480 像素预览，删除图片时会清除缓存。单张超过 4000 万像素时直接使用原图预览。该目录中的缩略图可安全删除，之后访问图库会重新生成。
+图库缩略图按需生成并缓存在 `data/uploads/.thumbnails/`，列表最多显示 480 像素预览，删除图片时会清除缓存（该目录同时缓存远程非 Seek 存储的实况视频以支持 HTTP Range，7 天自动清理）。单张超过 2500 万像素时直接使用原图预览。该目录中的缓存可安全删除，之后访问会重新生成。
 
 Compose 包含一次性的 `permissions` 服务，为本地上传目录设置容器 UID 10001 的写权限。应用容器使用非 root 用户运行。PostgreSQL 使用自己的容器用户管理其目录。
 
 ## 配置存储
 
-登录后进入「存储空间」，点击「添加存储」。先创建 Bucket，再保存配置，运行「测试连接」验证写入、读取和删除权限，之后可设为默认存储。
+登录后进入「存储空间」，点击「添加存储」。先创建 Bucket 或仓库，再保存配置，运行「测试连接」验证写入、读取和删除权限，之后可设为默认存储。
 
-| 类型        | Endpoint                                  | Region              | 其他配置                                            |
-| ----------- | ----------------------------------------- | ------------------- | --------------------------------------------------- |
-| 本地磁盘    | 无需配置                                  | 无需配置            | 自动使用 `./data/uploads/<storage-id>/`             |
-| MinIO       | 如 `http://minio:9000`                    | 通常 `us-east-1`    | Bucket、Access Key、Secret Key，自动使用 path-style |
-| Amazon S3   | 可留空                                    | 如 `ap-southeast-1` | Bucket、Access Key、Secret Key                      |
-| S3 兼容服务 | 服务提供的 HTTP(S) Endpoint               | 按服务要求填写      | 可启用 path-style                                   |
-| 阿里云 OSS  | 如 `https://oss-cn-hangzhou.aliyuncs.com` | 可留空              | Bucket、AccessKey ID、AccessKey Secret              |
+| 类型        | Endpoint                                  | Region / 分支       | 其他配置                                              |
+| ----------- | ----------------------------------------- | ------------------- | ----------------------------------------------------- |
+| 本地磁盘    | 无需配置                                  | 无需配置            | 自动使用 `./data/uploads/<storage-id>/`               |
+| MinIO       | 如 `http://minio:9000`                    | 通常 `us-east-1`    | Bucket、Access Key、Secret Key，自动使用 path-style   |
+| Amazon S3   | 可留空                                    | 如 `ap-southeast-1` | Bucket、Access Key、Secret Key                        |
+| S3 兼容服务 | 服务提供的 HTTP(S) Endpoint               | 按服务要求填写      | 可启用 path-style                                     |
+| 阿里云 OSS  | 如 `https://oss-cn-hangzhou.aliyuncs.com` | 可留空              | Bucket、AccessKey ID、AccessKey Secret                |
+| GitHub 仓库 | 可留空（默认 `https://api.github.com`）   | 分支（默认 `main`） | `owner/repo` 与 Personal Access Token（建议单文件 ≤25 MB） |
+| Gitee 仓库  | 可留空（默认 `https://gitee.com`）        | 分支（默认 `main`） | `owner/repo` 与私人令牌（建议单文件 ≤10 MB）          |
 
 Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部的目录，例如 `images/blog`。
 
@@ -170,7 +176,7 @@ picgo upload ./photo.png
 
 ## HTTP 接口
 
-上传接口为 `POST /api/upload`，使用 `multipart/form-data`。`file` 为必填图片文件，`storage_id` 为可选字段。
+上传接口为 `POST /api/upload`，使用 `multipart/form-data`。`file` 为必填图片文件，`live_video`（苹果实况 `.MOV`/`.MP4` 伴生视频）、`storage_id`、`album_id`、`alt`、`tags` 为可选字段；安卓动态照片直接上传 JPEG 即可自动提取内嵌视频。
 
 ```bash
 curl -X POST 'https://img.example.com/api/upload' \
@@ -194,27 +200,35 @@ curl -X POST 'https://img.example.com/api/upload' \
 }
 ```
 
-上传凭证只具有上传权限，管理接口通过管理员会话鉴权。管理接口均使用 POST 和 JSON 请求体。
+上传凭证只具有上传权限，管理接口通过管理员会话 Cookie 及 Session 绑定 CSRF 令牌（`X-PicDock-CSRF`）鉴权。管理接口均使用 POST 和 JSON 请求体。
 
 公开路由使用 GET 或 HEAD，无需鉴权。
 
-| 路由            | 用途                                              |
-| --------------- | ------------------------------------------------- |
-| `/healthz`      | 健康检查，正常时返回 200                          |
-| `/i/{file}`     | 原图直链，`{file}` 为 `<uuid>.<extension>`        |
-| `/t/{file}`     | 图库缩略图，文件名格式与原图相同                  |
+| 路由            | 用途                                                      |
+| --------------- | --------------------------------------------------------- |
+| `/healthz`      | 健康检查，正常时返回 200                                  |
+| `/i/{file}`     | 原图直链，`{file}` 为 `<uuid>.<extension>`                |
+| `/t/{file}`     | 图库缩略图，文件名格式与原图相同                          |
+| `/v/{file}`     | 实况/动态照片伴生视频（`.mov`/`.mp4`），支持 HTTP Range   |
 
 | 接口                     | 请求体                                              | 用途                                               |
 | ------------------------ | --------------------------------------------------- | -------------------------------------------------- |
-| `/api/login`             | `{"username":"admin","password":"..."}`             | 登录并设置会话 Cookie                              |
+| `/api/login`             | `{"username":"admin","password":"...","totp_code":""}` | 登录并设置会话 Cookie（开启 2FA 时需传 6 位动态码） |
 | `/api/logout`            | `{}`                                                | 注销当前会话                                       |
-| `/api/session`           | `{}`                                                | 获取管理员用户名、站点 URL、上传上限与版本号       |
+| `/api/session`           | `{}`                                                | 获取管理员用户名、头像、CSRF 令牌、2FA 状态与版本号 |
 | `/api/password`          | `{"current_password":"...","new_password":"..."}`   | 校验当前密码后更新管理员密码（12–72 字节）         |
+| `/api/avatar`            | `{"avatar_url":"..."}`                              | 更新自定义头像（支持图片 data URI、`/i/` 或 HTTPS 直链，空串恢复默认） |
+| `/api/2fa/status`        | `{}`                                                | 查询当前管理员 TOTP 两步验证开启状态               |
+| `/api/2fa/setup`         | `{}`                                                | 生成 TOTP 密钥与 `otpauth://` 绑定链接             |
+| `/api/2fa/enable`        | `{"code":"123456"}`                                 | 校验 6 位动态码并启用两步验证                      |
+| `/api/2fa/disable`       | `{"password":"...","code":"123456"}`                | 校验密码与动态码后关闭两步验证                     |
+| `/api/audit/list`        | `{"limit":50}`                                      | 查询近期安全审计日志（保留 180 天）                |
 | `/api/images/list`       | `{"page":1,"search":"","storage_id":"","album_id":"","format":"","sort":"newest","trashed":false}` | 查询图片或回收站，每页 24 张 |
 | `/api/images/update`     | `{"id":"...","filename":"...","alt":"...","tags":[],"album_id":""}` | 更新文件名、Alt、标签或所属相册     |
 | `/api/images/delete`     | `{"id":"..."}`                                      | 将图片移入回收站（对外直链立即返回 404）           |
 | `/api/images/batch-delete` | `{"ids":["..."]}`                                 | 批量移入回收站（单次最多 100 张）                  |
 | `/api/images/batch-album` | `{"ids":["..."],"album_id":"..."}`                 | 批量移动至指定相册（留空移至未分类）               |
+| `/api/images/batch-download` | `{"ids":["..."]}`                               | 批量流式打包下载 ZIP（含实况视频，单次最多 100 张） |
 | `/api/images/restore`    | `{"ids":["..."]}`                                   | 从回收站恢复图片                                   |
 | `/api/images/purge`      | `{"ids":["..."]}`                                   | 物理删除指定图片（存储文件与数据库记录同步移除）   |
 | `/api/trash/empty`       | `{}`                                                | 清空回收站并物理删除所有回收站文件                 |
@@ -225,17 +239,18 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/albums/rename`     | `{"id":"...","name":"Notes"}`                       | 重命名相册                                         |
 | `/api/albums/delete`     | `{"id":"..."}`                                      | 删除相册（相册内图片变为未分类）                   |
 | `/api/storages/list`     | `{}`                                                | 查询存储列表、ID 与活跃/回收站统计及占用字节数     |
-| `/api/storages/create`   | `{"name":"Blog","kind":"s3","config":{...}}`        | 创建存储                                           |
+| `/api/storages/create`   | `{"name":"Blog","kind":"s3","config":{...}}`        | 创建存储（支持 `local`/`minio`/`s3`/`oss`/`github`/`gitee`） |
 | `/api/storages/update`   | `{"id":"...","name":"Blog","config":{...}}`         | 编辑存储（密钥留空则保留原密钥）                   |
 | `/api/storages/default`  | `{"id":"..."}`                                      | 设置默认存储                                       |
 | `/api/storages/test`     | `{"id":"..."}`                                      | 对已保存存储执行写入、读取和删除测试               |
 | `/api/storages/test-config` | `{"kind":"s3","config":{...}}`                   | 保存前测试存储连接配置                             |
-| `/api/storages/migrate`  | `{"source_id":"...","target_id":"...","limit":20}`  | 分批将源存储的图片迁移至目标存储                   |
+| `/api/storages/migrate`  | `{"source_id":"...","target_id":"...","limit":20}`  | 分批将源存储的图片与实况视频迁移至目标存储         |
 | `/api/storages/delete`   | `{"id":"..."}`                                      | 移除空的非默认存储                                 |
 | `/api/tokens/list`       | `{}`                                                | 查询上传凭证、绑定存储与过期时间                   |
 | `/api/tokens/create`     | `{"name":"PicGo","storage_id":"","expires_days":0}` | 创建上传凭证（仅返回一次明文）                     |
 | `/api/tokens/revoke`     | `{"id":"..."}`                                      | 撤销上传凭证                                       |
-| `/api/settings`          | `{"trash_retention_days":30,"dedupe_mode":"off","hotlink_allowlist":"","custom_copy_template":"..."}` | 读取或更新服务端策略 |
+| `/api/settings`          | `{"trash_retention_days":30,"dedupe_mode":"off","strip_exif":true,"image_cache_seconds":300,"hotlink_allowlist":"","custom_copy_template":"..."}` | 读取或更新服务端策略 |
+| `/api/stats/overview`    | `{"days":30}`                                       | 获取 7/30/90 天上传与访问趋势、分布、热门排行与来源统计 |
 | `/api/skins/list`        | `{}`                                                | 查询已安装的自定义主题 / 主题包列表                |
 | `/api/skins/save`        | `{"id":"","name":"极光毛玻璃","layout":"topbar","surface_style":"glass",...}` | 创建或更新自定义主题 / 保存主题选项 |
 | `/api/skins/upload`      | `multipart/form-data`（`file`）                    | 上传并校验 `.zip` 或 `.json` 主题包（上限 12 MB）  |
@@ -258,6 +273,7 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/public/images`     | GET（公开 `?page=&album_id=&q=`）                   | 分页查询公开图片（严格排除回收站与未公开相册）     |
 | `/api/system/info`       | `{}`                                                | 返回版本、空间占用、磁盘剩余及上次清理时间         |
 | `/api/system/export`     | GET                                                 | 下载 JSON 元数据备份（不含存储密钥和凭证哈希）     |
+| `/api/system/import`     | 导出的 JSON 备份体                                  | 幂等导入恢复设置、相册、皮肤、SPA 配置与图片元数据 |
 
 存储 `config` 支持 `endpoint`、`region`、`bucket`、`access_key`、`secret_key`、`prefix`、`public_url`、`path_style`。失败响应为 `{"success":false,"error":{"code":"...","message":"..."}}`。
 
