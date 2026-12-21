@@ -691,11 +691,13 @@ onUnmounted(() => {
       <button type="button" class="btn btn-secondary btn-sm" @click="batchCopy('url')">批量复制直链</button>
       <button type="button" class="btn btn-secondary btn-sm" @click="batchCopy('markdown')">Markdown</button>
       <button type="button" class="btn btn-secondary btn-sm" @click="batchCopy('html')">HTML</button>
-      <select v-model="moveAlbumId" class="select" aria-label="移动到相册">
-        <option value="">移至未分类</option>
-        <option v-for="a in albums" :key="a.id" :value="a.id">移至：{{ a.name }}</option>
-      </select>
-      <button type="button" class="btn btn-secondary btn-sm" @click="batchMoveAlbum">移动</button>
+      <div class="batch-move-group">
+        <select v-model="moveAlbumId" class="select select-sm" aria-label="目标相册">
+          <option value="">未分类</option>
+          <option v-for="a in albums" :key="a.id" :value="a.id">{{ a.name }}</option>
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" @click="batchMoveAlbum">移至相册</button>
+      </div>
       <button type="button" class="btn btn-secondary btn-sm" :disabled="downloadingZip" @click="batchDownload">
         {{ downloadingZip ? "打包中…" : "打包下载 ZIP" }}
       </button>

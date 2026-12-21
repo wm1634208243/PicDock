@@ -319,6 +319,12 @@
   background: var(--accent-soft);
 }
 
+.batch-move-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Gallery grid */
 .image-grid {
   display: grid;
