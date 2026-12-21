@@ -6,13 +6,13 @@
 
 ## 界面预览
 
-![PicDock 管理后台 · 杂志风皮肤](docs/screenshots/gallery-magazine.png)
+![PicDock 管理后台 · 杂志皮肤](docs/screenshots/gallery-magazine.png)
 
-| 浅色产品（悬浮圆角侧栏 + 胶囊控件） | 深色工作台（极黑窄侧栏 + 非对称摄影墙） |
+| 晴岚（悬浮圆角侧栏 + 胶囊控件） | 玄夜（极黑窄侧栏 + 非对称摄影墙） |
 | --- | --- |
-| ![浅色产品](docs/screenshots/gallery-soft.png) | ![深色工作台](docs/screenshots/gallery-dark.png) |
-| **紧凑后台（深蓝侧栏 + 高密度行表）** | **照片优先（毛玻璃顶栏 + 拼图墙 + 皮肤面板）** |
-| ![紧凑后台](docs/screenshots/gallery-dense.png) | ![照片优先与快捷皮肤面板](docs/screenshots/gallery-photo-popover.png) |
+| ![晴岚](docs/screenshots/gallery-soft.png) | ![玄夜](docs/screenshots/gallery-dark.png) |
+| **靛序（深蓝侧栏 + 高密度行表）** | **胶片（毛玻璃顶栏 + 拼图墙 + 皮肤面板）** |
+| ![靛序](docs/screenshots/gallery-dense.png) | ![胶片与快捷皮肤面板](docs/screenshots/gallery-photo-popover.png) |
 | **无遮罩停靠主题工坊（实时预览顶栏与毛玻璃）** | **公开画廊 SPA（瀑布流 / 相册筛选）** |
 | ![无遮罩停靠主题工坊](docs/screenshots/skin-studio-drawer.png) | ![公开画廊 SPA](docs/screenshots/public-gallery.png) |
 | **接入指南与内嵌文档（直下 PicGo 插件）** | **数据统计看板（访问/上传趋势、存储分布与热门排行）** |
@@ -29,7 +29,7 @@
 - **回收站**：删除先移入回收站（对外直链立即返回 404，后台缩略图私密缓存），可自定义自动清空周期（永不 / 1–365 天），支持恢复、批量彻底删除与清空回收站（从存储物理删除文件）。
 - **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS 以及 **GitHub / Gitee 仓库**；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、以及**跨存储批量迁移**。
 - **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；管理后台「接入指南」支持**一键下载 `picgo-plugin-picdock.zip`**（内附预填当前站点 `PUBLIC_URL` 的说明），并内置 **API 参考与主题/皮肤包开发文档**（支持中英文切换、代码块复制与 `cURL / JS / Python` 上传示例）。
-- **5 套原创皮肤 + 自定义后台皮肤包**：完整保留**杂志风、浅色产品、深色工作台、紧凑后台、照片优先**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**无遮罩侧边停靠主题工坊**（支持左右停靠切换与收起全屏预览，实时调整布局、字体、密度、扁平/描边/阴影/毛玻璃质感、**独立结构维度** `gallery_layout` 图库结构 / `nav_style` 导航形态 / `control_shape` 控件形态、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
+- **5 套原创皮肤 + 自定义后台皮肤包**：完整保留**杂志、晴岚、玄夜、靛序、胶片**及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**无遮罩侧边停靠主题工坊**（支持左右停靠切换与收起全屏预览，实时调整布局、字体、密度、扁平/描边/阴影/毛玻璃质感、**独立结构维度** `gallery_layout` 图库结构 / `nav_style` 导航形态 / `control_shape` 控件形态、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
 - **公开画廊 & 可插拔 SPA 主题包**：管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式画廊与 `.zip` 模板。详见 [主题与皮肤包开发文档](docs/theme-development.md)。
 - **账号安全、备份恢复与部署**：支持点击左下角头像直接**从图片库挑选、本地上传或填直链并自由圆形裁切自定义头像**；内置 **TOTP 两步验证（2FA）**、**安全审计日志（保留 180 天）**、**元数据 JSON 备份导出与一键导入恢复**、可配置直链 `Cache-Control` 缓存时长、Session 绑定 HMAC CSRF 令牌、同源公开画廊与后台 API 隔离、SSRF Link-Local 拦截、AES-256-GCM 加密存储凭证与 2FA 密钥、Docker Compose 部署与 GHCR 预构建镜像。
 

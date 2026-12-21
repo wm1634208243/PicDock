@@ -151,11 +151,11 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain("登录 PicDock");
     const radios = wrapper.findAll("[aria-label='界面皮肤'] button[role='radio']");
     expect(radios.map((r) => r.text())).toEqual([
-      "杂志风",
-      "浅色产品",
-      "深色工作台",
-      "紧凑后台",
-      "照片优先",
+      "杂志",
+      "晴岚",
+      "玄夜",
+      "靛序",
+      "胶片",
       "跟随系统",
     ]);
     await radios[1].trigger("click");
@@ -544,7 +544,7 @@ describe("PicDock admin UI", () => {
     await pop2.findAll("[aria-label='快捷导航布局'] button")[0].trigger("click");
     await pop2.findAll("button").find((b) => b.text().includes("自定义 / 导入皮肤")).trigger("click");
     const remixStudio = wrapper.get("[aria-label='自定义皮肤工坊']");
-    expect(remixStudio.text()).toContain("基于「杂志风」自定义");
+    expect(remixStudio.text()).toContain("基于「杂志」自定义");
     expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
     expect(document.documentElement.getAttribute("data-font")).toBe("serif");
     expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("editorial");

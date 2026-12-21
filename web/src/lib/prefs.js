@@ -81,38 +81,38 @@ export const CONTROL_SHAPE_OPTIONS = [
 export const THEME_OPTIONS = [
   {
     id: "magazine",
-    label: "杂志风",
+    label: "杂志",
     desc: "暖纸底色 · 衬线标题 · 锐利细线",
     swatches: ["#f3efe6", "#f7f4ed", "#141414", "#c26f58"],
   },
   {
     id: "soft",
-    label: "浅色产品",
+    label: "晴岚",
     desc: "柔紫雾面 · 柔和圆角 · 轻盈阴影",
     swatches: ["#efeaf8", "#ffffff", "#7b6cf6", "#2a2740"],
   },
   {
     id: "dark",
-    label: "深色工作台",
+    label: "玄夜",
     desc: "极黑画布 · 高对比反色 · 极简克制",
     swatches: ["#0c0c0c", "#161616", "#f2f2f2", "#2a2a2a"],
   },
   {
     id: "dense",
-    label: "紧凑后台",
+    label: "靛序",
     desc: "深蓝侧栏 · 工程蓝 · 信息紧凑",
     swatches: ["#f4f6f8", "#1b2430", "#1d4ed8", "#ffffff"],
   },
   {
     id: "photo",
-    label: "照片优先",
+    label: "胶片",
     desc: "暗房氛围光 · 半透浮层 · 沉浸看图",
     swatches: ["#101010", "#3a2a22", "#1c1c1c", "#f5f5f5"],
   },
   {
     id: "system",
     label: "跟随系统",
-    desc: "自动在浅色产品与深色工作台间切换",
+    desc: "自动在晴岚与玄夜间切换",
     swatches: ["#efeaf8", "#7b6cf6", "#0c0c0c", "#f2f2f2"],
   },
 ];
@@ -266,8 +266,8 @@ export const SKIN_PRESETS = [
 
 export const BUILTIN_SKIN_BLUEPRINTS = {
   magazine: {
-    name: "杂志风",
-    description: "基于杂志风定制：暖纸底色、衬线标题与锐利细线",
+    name: "杂志",
+    description: "基于「杂志」定制：暖纸底色、衬线标题与锐利细线",
     mode: "light",
     layout: "topbar",
     density: "normal",
@@ -303,8 +303,8 @@ export const BUILTIN_SKIN_BLUEPRINTS = {
     },
   },
   soft: {
-    name: "浅色产品",
-    description: "基于浅色产品定制：柔紫雾面、悬浮圆角侧栏与胶囊控件",
+    name: "晴岚",
+    description: "基于「晴岚」定制：柔紫雾面、悬浮圆角侧栏与胶囊控件",
     mode: "light",
     layout: "sidebar",
     density: "normal",
@@ -340,8 +340,8 @@ export const BUILTIN_SKIN_BLUEPRINTS = {
     },
   },
   dark: {
-    name: "深色工作台",
-    description: "基于深色工作台定制：极黑画布、极窄侧栏与非对称大图墙",
+    name: "玄夜",
+    description: "基于「玄夜」定制：极黑画布、极窄侧栏与非对称大图墙",
     mode: "dark",
     layout: "sidebar",
     density: "normal",
@@ -377,8 +377,8 @@ export const BUILTIN_SKIN_BLUEPRINTS = {
     },
   },
   dense: {
-    name: "紧凑后台",
-    description: "基于紧凑后台定制：深蓝侧栏、工程蓝与高密度行表",
+    name: "靛序",
+    description: "基于「靛序」定制：深蓝侧栏、工程蓝与高密度行表",
     mode: "light",
     layout: "sidebar",
     density: "compact",
@@ -414,8 +414,8 @@ export const BUILTIN_SKIN_BLUEPRINTS = {
     },
   },
   photo: {
-    name: "照片优先",
-    description: "基于照片优先定制：暗房深灰、半透毛玻璃顶栏与拼图墙",
+    name: "胶片",
+    description: "基于「胶片」定制：暗房深灰、半透毛玻璃顶栏与拼图墙",
     mode: "dark",
     layout: "topbar",
     density: "compact",

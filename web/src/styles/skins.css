@@ -6,7 +6,7 @@
  * ========================================================================= */
 
 /* -------------------------------------------------------------------------
- * 1. MAGAZINE (杂志风):
+ * 1. MAGAZINE (杂志):
  *    Warm paper canvas, hairline top editorial bar, uppercase spaced brand,
  *    sharp 0px corners, no shadows, borderless gallery captions on paper.
  * ------------------------------------------------------------------------- */
@@ -211,7 +211,7 @@ html[data-theme="magazine"]:not([data-skin-custom]) .code-block {
 }
 
 /* -------------------------------------------------------------------------
- * 2. SOFT PRODUCT (浅色产品):
+ * 2. SOFT PRODUCT (晴岚):
  *    Lilac canvas, floating rounded white sidebar card, pill buttons/inputs,
  *    warm apricot upload panel, elevated borderless soft cards.
  * ------------------------------------------------------------------------- */
@@ -360,7 +360,7 @@ html[data-theme="soft"]:not([data-skin-custom]) .login-card {
 }
 
 /* -------------------------------------------------------------------------
- * 3. DARK WORKBENCH (深色工作台):
+ * 3. DARK WORKBENCH (玄夜):
  *    Ultra-slim 188px pitch-black sidebar, asymmetric hero photo wall,
  *    dark gradient overlay captions directly on images.
  * ------------------------------------------------------------------------- */
@@ -486,7 +486,7 @@ html[data-theme="dark"]:not([data-skin-custom]) .code-block {
 }
 
 /* -------------------------------------------------------------------------
- * 4. DENSE ADMIN (紧凑后台):
+ * 4. DENSE ADMIN (靛序):
  *    Navy 196px engineering sidebar, crisp 4px radius, 48px white topbar,
  *    compact horizontal row-style image cards in the gallery!
  * ------------------------------------------------------------------------- */
@@ -658,7 +658,7 @@ html[data-theme="dense"]:not([data-skin-custom]):not([data-gallery-override]) .i
 }
 
 /* -------------------------------------------------------------------------
- * 5. PHOTO-FIRST (照片优先):
+ * 5. PHOTO-FIRST (胶片):
  *    Warm darkroom ambient glow, frosted glass top floating bar,
  *    full-bleed 4px mosaic photo wall (card #1 spans 2 rows, card #5 spans
  *    2 cols), floating translucent chrome & bottom gradient captions.

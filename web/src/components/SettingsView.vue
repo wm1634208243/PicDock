@@ -245,7 +245,7 @@ async function saveServerSettings() {
       <div class="field">
         <div class="setting-info">
           <strong>界面皮肤</strong>
-          <span>5 套内置皮肤各具独立排版、导航形态与视觉风格（杂志风顶置报刊导航、浅色产品悬浮圆角侧栏、深色工作台非对称摄影墙、紧凑后台高密度行表、照片优先毛玻璃拼图墙），支持跟随系统。</span>
+          <span>5 套内置皮肤各具独立排版、导航形态与视觉风格（杂志顶置报刊导航、晴岚悬浮圆角侧栏、玄夜非对称摄影墙、靛序高密度行表、胶片毛玻璃拼图墙），支持跟随系统。</span>
         </div>
         <div class="skin-grid" role="radiogroup" aria-label="界面皮肤" style="margin-top: 8px">
           <button
