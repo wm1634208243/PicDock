@@ -40,6 +40,7 @@ const props = defineProps({
 const emit = defineEmits([
   "settings-updated",
   "avatar-updated",
+  "open-avatar",
   "open-password",
   "open-studio",
   "open-docs",
@@ -189,78 +190,11 @@ async function copyText(val, label) {
 }
 
 const avatarBusy = ref(false);
-const avatarFileInput = ref(null);
-const avatarUrlInput = ref("");
-
-watch(
-  () => props.avatarUrl,
-  (val) => {
-    avatarUrlInput.value = val && !val.startsWith("data:") ? val : "";
-  },
-  { immediate: true },
-);
-
-async function cropAvatarDataUrl(file) {
-  const bitmap = await createImageBitmap(file);
-  const size = 256;
-  const side = Math.min(bitmap.width, bitmap.height);
-  const sx = Math.floor((bitmap.width - side) / 2);
-  const sy = Math.floor((bitmap.height - side) / 2);
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("浏览器不支持画布处理");
-  ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
-  if (bitmap.close) bitmap.close();
-  let dataUrl = canvas.toDataURL("image/webp", 0.86);
-  if (!dataUrl.startsWith("data:image/webp")) {
-    dataUrl = canvas.toDataURL("image/jpeg", 0.86);
-  }
-  return dataUrl;
-}
-
-async function onPickAvatar(event) {
-  const file = event.target?.files?.[0];
-  if (event.target) event.target.value = "";
-  if (!file) return;
-  if (!file.type || !file.type.startsWith("image/")) {
-    emit("notify", "请选择图片文件作为头像", true);
-    return;
-  }
-  avatarBusy.value = true;
-  try {
-    const dataUrl = await cropAvatarDataUrl(file);
-    const res = await api("avatar", { avatar_url: dataUrl });
-    emit("avatar-updated", res.avatar_url || "");
-    emit("notify", "头像已更新");
-  } catch (error) {
-    emit("notify", error.message || "上传头像失败", true);
-  } finally {
-    avatarBusy.value = false;
-  }
-}
-
-async function saveAvatarUrl() {
-  const val = avatarUrlInput.value.trim();
-  if (!val) return;
-  avatarBusy.value = true;
-  try {
-    const res = await api("avatar", { avatar_url: val });
-    emit("avatar-updated", res.avatar_url || "");
-    emit("notify", "头像链接已保存");
-  } catch (error) {
-    emit("notify", error.message, true);
-  } finally {
-    avatarBusy.value = false;
-  }
-}
 
 async function resetAvatar() {
   avatarBusy.value = true;
   try {
     await api("avatar", { avatar_url: "" });
-    avatarUrlInput.value = "";
     emit("avatar-updated", "");
     emit("notify", "已恢复默认首字母头像");
   } catch (error) {
@@ -666,25 +600,27 @@ async function saveServerSettings() {
       <h2>账号安全与两步验证（2FA）</h2>
       <div class="setting-row">
         <div style="display: flex; align-items: center; gap: 12px; min-width: 0">
-          <span class="avatar avatar-lg">
+          <span
+            class="avatar avatar-lg"
+            style="cursor: pointer"
+            title="点击更换头像"
+            @click="$emit('open-avatar')"
+          >
             <img v-if="avatarUrl" :src="avatarUrl" alt="" />
             <template v-else>{{ (username || "A").slice(0, 1) }}</template>
           </span>
           <div class="setting-info">
             <strong>当前管理员：{{ username }}</strong>
-            <span>支持上传本地图片（自动居中裁切为 256×256）或直接填写图床直链作为头像。</span>
+            <span>支持从图片库挑选、上传本地图片或填写直链，并自由拖动缩放裁切；也可直接点击左下角头像更换。</span>
           </div>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap">
           <button
             type="button"
             class="btn btn-secondary btn-sm"
-            :disabled="avatarBusy"
-            @click="avatarFileInput?.click()"
+            @click="$emit('open-avatar')"
           >
-            <LoaderCircle v-if="avatarBusy" :size="14" class="spin" />
-            <Upload v-else :size="14" />
-            上传头像
+            <Upload :size="14" />更换头像
           </button>
           <button
             v-if="avatarUrl"
@@ -698,31 +634,8 @@ async function saveServerSettings() {
           <button type="button" class="btn btn-secondary btn-sm" @click="$emit('open-password')">
             <KeyRound :size="14" />修改密码
           </button>
-          <input
-            ref="avatarFileInput"
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            style="display: none"
-            @change="onPickAvatar"
-          />
         </div>
       </div>
-
-      <form
-        style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 6px"
-        @submit.prevent="saveAvatarUrl"
-      >
-        <input
-          v-model="avatarUrlInput"
-          class="input mono"
-          style="flex: 1; min-width: 220px"
-          placeholder="或粘贴头像直链（https://... 或 /i/...）"
-          maxlength="1024"
-        />
-        <button type="submit" class="btn btn-secondary btn-sm" :disabled="avatarBusy || !avatarUrlInput.trim()">
-          使用直链头像
-        </button>
-      </form>
 
       <div class="setting-row" style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 8px">
         <div class="setting-info">

@@ -26,6 +26,7 @@ import GuideView from "./components/GuideView.vue";
 import PublicGalleryView from "./components/PublicGalleryView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import ImageModal from "./components/ImageModal.vue";
+import AvatarModal from "./components/AvatarModal.vue";
 import PasswordModal from "./components/PasswordModal.vue";
 import ConfirmModal from "./components/ConfirmModal.vue";
 import ToastStack from "./components/ToastStack.vue";
@@ -38,6 +39,7 @@ const booting = ref(true);
 const authenticated = ref(false);
 const section = ref("images");
 const mobileNav = ref(false);
+const showAvatarModal = ref(false);
 
 const sessionInfo = ref({
   username: "admin",
@@ -492,19 +494,22 @@ onUnmounted(() => {
           <span class="text-truncate">默认：{{ defaultStorage?.name || "—" }}</span>
         </div>
         <div class="user-row">
-          <span
-            class="avatar"
-            style="cursor: pointer"
-            title="前往系统设置更换头像"
-            @click="navigate('settings')"
+          <button
+            type="button"
+            class="user-trigger"
+            title="点击更换头像"
+            aria-label="更换头像"
+            @click="showAvatarModal = true; mobileNav = false"
           >
-            <img v-if="sessionInfo.avatar_url" :src="sessionInfo.avatar_url" alt="" />
-            <template v-else>{{ (sessionInfo.username || "A").slice(0, 1) }}</template>
-          </span>
-          <div class="user-meta">
-            <strong>{{ sessionInfo.username || "admin" }}</strong>
-            <small>管理员</small>
-          </div>
+            <span class="avatar">
+              <img v-if="sessionInfo.avatar_url" :src="sessionInfo.avatar_url" alt="" />
+              <template v-else>{{ (sessionInfo.username || "A").slice(0, 1) }}</template>
+            </span>
+            <div class="user-meta">
+              <strong>{{ sessionInfo.username || "admin" }}</strong>
+              <small>管理员 · 点击换头像</small>
+            </div>
+          </button>
           <button
             type="button"
             class="btn-icon danger"
@@ -726,6 +731,7 @@ onUnmounted(() => {
           :server-settings="serverSettings"
           @settings-updated="(val) => (serverSettings = val)"
           @avatar-updated="(url) => (sessionInfo.avatar_url = url)"
+          @open-avatar="showAvatarModal = true"
           @open-password="showPasswordModal = true"
           @open-studio="openSkinStudio"
           @open-docs="openDocs"
@@ -771,6 +777,15 @@ onUnmounted(() => {
     @close="showSkinStudio = false"
     @saved="onSkinSaved"
     @open-docs="openDocs"
+    @notify="notify"
+  />
+
+  <AvatarModal
+    :open="showAvatarModal"
+    :username="sessionInfo.username"
+    :avatar-url="sessionInfo.avatar_url"
+    @close="showAvatarModal = false"
+    @updated="(url) => (sessionInfo.avatar_url = url)"
     @notify="notify"
   />
 
