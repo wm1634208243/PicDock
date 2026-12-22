@@ -135,3 +135,11 @@ CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs(created_at DESC)
 INSERT INTO schema_migrations(version) VALUES (9) ON CONFLICT DO NOTHING;
 ALTER TABLE admins ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '';
 INSERT INTO schema_migrations(version) VALUES (10) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS storage_quota_usage (
+ storage_id UUID NOT NULL REFERENCES storages(id) ON DELETE CASCADE,
+ period_start DATE NOT NULL,
+ objects BIGINT NOT NULL DEFAULT 0 CHECK (objects >= 0),
+ bytes BIGINT NOT NULL DEFAULT 0 CHECK (bytes >= 0),
+ PRIMARY KEY (storage_id, period_start)
+);
+INSERT INTO schema_migrations(version) VALUES (11) ON CONFLICT DO NOTHING;

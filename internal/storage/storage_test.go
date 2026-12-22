@@ -132,7 +132,16 @@ func TestS3CompatibleLifecycle(t *testing.T) {
 }
 
 func TestValidationAndPublicURL(t *testing.T) {
-	for _, c := range []Config{{Prefix: "../escape"}, {Prefix: "a/../b"}, {PublicURL: "javascript:alert(1)"}, {PublicURL: "https://user:password@host"}, {Prefix: "a\\b"}} {
+	for _, c := range []Config{
+		{Prefix: "../escape"},
+		{Prefix: "a/../b"},
+		{PublicURL: "javascript:alert(1)"},
+		{PublicURL: "https://user:password@host"},
+		{Prefix: "a\\b"},
+		{QuotaEnabled: true},
+		{QuotaEnabled: true, MaxStorageBytes: 100, MaxMonthlyUploadObjects: -1},
+		{MaxStorageBytes: -1},
+	} {
 		if Validate("local", c) == nil {
 			t.Fatalf("unsafe config accepted: %+v", c)
 		}

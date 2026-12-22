@@ -46,8 +46,13 @@ const form = reactive({
     prefix: "",
     public_url: "",
     path_style: false,
+    quota_enabled: false,
+    max_storage_bytes: 0,
+    max_monthly_upload_objects: 0,
   },
 });
+const quotaStorageGB = ref(9);
+const quotaMonthlyUploadObjects = ref(900000);
 
 const migrateSource = ref(null);
 const migrateTargetId = ref("");
@@ -136,7 +141,12 @@ function resetForm() {
     prefix: "",
     public_url: "",
     path_style: false,
+    quota_enabled: false,
+    max_storage_bytes: 0,
+    max_monthly_upload_objects: 0,
   });
+  quotaStorageGB.value = 9;
+  quotaMonthlyUploadObjects.value = 900000;
 }
 
 function openCreate() {
@@ -158,7 +168,14 @@ function openEdit(storage) {
     prefix: storage.config?.prefix || "",
     public_url: storage.config?.public_url || "",
     path_style: Boolean(storage.config?.path_style),
+    quota_enabled: Boolean(storage.config?.quota_enabled),
+    max_storage_bytes: Number(storage.config?.max_storage_bytes || 0),
+    max_monthly_upload_objects: Number(storage.config?.max_monthly_upload_objects || 0),
   });
+  quotaStorageGB.value = storage.config?.max_storage_bytes
+    ? Math.round((Number(storage.config.max_storage_bytes) / 1024 ** 3) * 100) / 100
+    : 9;
+  quotaMonthlyUploadObjects.value = Number(storage.config?.max_monthly_upload_objects || 900000);
   showForm.value = true;
 }
 
@@ -189,6 +206,12 @@ async function testUnsaved() {
 async function saveStorage() {
   busy.value = true;
   try {
+    form.config.max_storage_bytes = form.config.quota_enabled
+      ? Math.max(1, Math.round(Number(quotaStorageGB.value) * 1024 ** 3))
+      : 0;
+    form.config.max_monthly_upload_objects = form.config.quota_enabled
+      ? Math.max(0, Math.floor(Number(quotaMonthlyUploadObjects.value) || 0))
+      : 0;
     if (editing.value) {
       await api("storages/update", {
         id: editing.value.id,
@@ -356,6 +379,13 @@ async function runMigrate() {
         <div v-if="s.config?.endpoint">
           <dt>Endpoint</dt>
           <dd class="mono text-truncate" :title="s.config.endpoint">{{ s.config.endpoint }}</dd>
+        </div>
+        <div v-if="s.config?.quota_enabled">
+          <dt>额度保护</dt>
+          <dd>
+            {{ formatBytes(s.quota_stored_bytes || 0) }} / {{ formatBytes(s.config.max_storage_bytes) }}
+            <span class="muted">· 本月 {{ s.quota_monthly_objects || 0 }}</span>
+          </dd>
         </div>
         <div v-if="s.kind !== 'local'">
           <dt>访问模式</dt>
@@ -604,6 +634,39 @@ async function runMigrate() {
           <p v-else class="field-help">
             本地磁盘文件保存在挂载目录 <code>./data/uploads/&lt;storage-id&gt;/</code> 下，按实例隔离。
           </p>
+        </div>
+
+        <div class="field">
+          <label class="inline-check">
+            <input v-model="form.config.quota_enabled" type="checkbox" />
+            <span>开启额度保护（推荐用于 Cloudflare R2）</span>
+          </label>
+          <div v-if="form.config.quota_enabled" class="form-grid-2">
+            <label class="field">
+              <span class="field-label">存储总量上限（GB）</span>
+              <input
+                v-model.number="quotaStorageGB"
+                class="input"
+                type="number"
+                min="0.01"
+                step="any"
+                required
+              />
+            </label>
+            <label class="field">
+              <span class="field-label">本月上传对象上限</span>
+              <input
+                v-model.number="quotaMonthlyUploadObjects"
+                class="input"
+                type="number"
+                min="0"
+                step="1"
+              />
+            </label>
+          </div>
+          <span class="field-help">
+            达到上限后 PicDock 会停止新上传和迁移。用量按 PicDock 记录在自然月内统计；不能覆盖在对象存储控制台手动上传的文件或外部直链读取请求。建议保留 10% 免费额度作为安全余量。
+          </span>
         </div>
 
         <div class="modal-foot">

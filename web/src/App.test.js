@@ -697,7 +697,16 @@ describe("PicDock admin UI", () => {
               trash_count: 0,
               total_bytes: 4096,
               trash_bytes: 0,
-              config: { bucket: "alice/pics", region: "img-branch", prefix: "blog" },
+              config: {
+                bucket: "alice/pics",
+                region: "img-branch",
+                prefix: "blog",
+                quota_enabled: true,
+                max_storage_bytes: 9663676416,
+                max_monthly_upload_objects: 900000,
+              },
+              quota_stored_bytes: 2306867200,
+              quota_monthly_objects: 1284,
             },
           ]),
         "storages/create": (body) => {
@@ -712,6 +721,7 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain("GitHub 仓库");
     expect(wrapper.text()).toContain("alice/pics");
     expect(wrapper.text()).toContain("img-branch");
+    expect(wrapper.text()).toContain("2.15 GB / 9.00 GB");
 
     await wrapper.findAll("button").find((b) => b.text().includes("添加存储")).trigger("click");
     const modal = wrapper.get("[aria-label='添加存储']");
@@ -726,6 +736,10 @@ describe("PicDock admin UI", () => {
     await inputs[2].setValue("master");
     await inputs[3].setValue("images");
     await inputs[4].setValue("gitee-secret-token");
+    await modal.findAll('input[type="checkbox"]')[0].setValue(true);
+    const quotaInputs = modal.findAll('input[type="number"]');
+    await quotaInputs[0].setValue(9);
+    await quotaInputs[1].setValue(500000);
     await modal.get("form").trigger("submit");
     await flushPromises();
     expect(createCalls[0]).toMatchObject({
@@ -736,6 +750,9 @@ describe("PicDock admin UI", () => {
         region: "master",
         prefix: "images",
         secret_key: "gitee-secret-token",
+        quota_enabled: true,
+        max_storage_bytes: 9663676416,
+        max_monthly_upload_objects: 500000,
       },
     });
     wrapper.unmount();

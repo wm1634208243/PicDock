@@ -788,4 +788,34 @@ func TestEmbeddedGuideAssets(t *testing.T) {
 	}
 }
 
+func TestStorageQuotaGuardBlocksSecondUpload(t *testing.T) {
+	_, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+	storages := requestJSON(t, client, server.URL, "storages/list", map[string]any{}, cookie, 200)["data"].([]any)
+	storage := storages[0].(map[string]any)
+	storageID := storage["id"].(string)
 
+	requestJSON(t, client, server.URL, "storages/update", map[string]any{
+		"id":   storageID,
+		"name": "Local",
+		"config": map[string]any{
+			"quota_enabled":              true,
+			"max_storage_bytes":          1024 * 1024,
+			"max_monthly_upload_objects": 1,
+		},
+	}, cookie, 200)
+
+	data := pngBytes(t)
+	uploadTest(t, server, cookie, "", storageID, data, 201)
+	uploadTest(t, server, cookie, "", storageID, data, 413)
+
+	storages = requestJSON(t, client, server.URL, "storages/list", map[string]any{}, cookie, 200)["data"].([]any)
+	quota := storages[0].(map[string]any)
+	if quota["quota_monthly_objects"].(float64) != 1 {
+		t.Fatalf("monthly quota usage = %v, want 1", quota["quota_monthly_objects"])
+	}
+	if _, ok := quota["quota_stored_bytes"].(float64); !ok {
+		t.Fatalf("quota stored bytes missing: %v", quota["quota_stored_bytes"])
+	}
+}

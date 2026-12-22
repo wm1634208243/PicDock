@@ -19,18 +19,20 @@ import (
 )
 
 type storageRecord struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name"`
-	Kind         string         `json:"kind"`
-	Config       storage.Config `json:"config"`
-	Default      bool           `json:"is_default"`
-	CreatedAt    time.Time      `json:"created_at"`
-	ImageCount   int64          `json:"image_count"`
-	TrashCount   int64          `json:"trash_count"`
-	PendingCount int64          `json:"pending_count"`
-	TotalBytes   int64          `json:"total_bytes"`
-	TrashBytes   int64          `json:"trash_bytes"`
-	HasSecret    bool           `json:"has_secret"`
+	ID                  string         `json:"id"`
+	Name                string         `json:"name"`
+	Kind                string         `json:"kind"`
+	Config              storage.Config `json:"config"`
+	Default             bool           `json:"is_default"`
+	CreatedAt           time.Time      `json:"created_at"`
+	ImageCount          int64          `json:"image_count"`
+	TrashCount          int64          `json:"trash_count"`
+	PendingCount        int64          `json:"pending_count"`
+	TotalBytes          int64          `json:"total_bytes"`
+	TrashBytes          int64          `json:"trash_bytes"`
+	QuotaStoredBytes    int64          `json:"quota_stored_bytes"`
+	QuotaMonthlyObjects int64          `json:"quota_monthly_objects"`
+	HasSecret           bool           `json:"has_secret"`
 }
 
 func (s *Server) storage(ctx context.Context, id string) (storageRecord, error) {
@@ -75,6 +77,14 @@ ORDER BY s.created_at`)
 		}
 		if v.Config, err = s.decrypt(data); err != nil {
 			return err
+		}
+		if v.Config.QuotaEnabled {
+			usage, err := s.storageUsage(r.Context(), v.ID, monthStartUTC(time.Now()))
+			if err != nil {
+				return err
+			}
+			v.QuotaStoredBytes = usage.StoredBytes
+			v.QuotaMonthlyObjects = usage.MonthlyObjects
 		}
 		v.HasSecret = v.Config.SecretKey != "" || v.Config.AccessKey != ""
 		v.Config.AccessKey = ""
@@ -378,7 +388,7 @@ func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	_, dstBackend, err := s.storageAndBackend(r.Context(), req.TargetID)
+	dstRecord, dstBackend, err := s.storageAndBackend(r.Context(), req.TargetID)
 	if err != nil {
 		return err
 	}
@@ -398,7 +408,7 @@ func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
 	rows.Close()
 	migrated := 0
 	for _, id := range ids {
-		if err := s.migrateOneImage(r.Context(), id, req.SourceID, req.TargetID, srcBackend, dstBackend); err != nil {
+		if err := s.migrateOneImage(r.Context(), id, req.SourceID, req.TargetID, srcBackend, dstBackend, dstRecord.Config); err != nil {
 			slog.Error("image migration failed", "image_id", id, "from", req.SourceID, "to", req.TargetID, "error", err)
 			return err
 		}
@@ -411,7 +421,7 @@ func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"migrated": migrated, "remaining": remaining})
 }
 
-func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, src, dst *storage.Backend) error {
+func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, src, dst *storage.Backend, dstConfig storage.Config) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -424,6 +434,25 @@ func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, s
 		return tx.Commit(ctx)
 	}
 	if err != nil {
+		return err
+	}
+	incomingBytes := size + liveSize
+	incomingObjects := int64(1)
+	if liveKey != "" {
+		incomingObjects = 2
+	}
+	reservation, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer reservation.Rollback(ctx)
+	if err = s.enforceStorageQuotaTx(ctx, reservation, dstConfig, dstID, incomingBytes, incomingObjects); err != nil {
+		if errors.Is(err, errQuotaExceeded) {
+			return problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")
+		}
+		return err
+	}
+	if err = reservation.Commit(ctx); err != nil {
 		return err
 	}
 	reader, err := src.Open(ctx, key)
@@ -490,6 +519,12 @@ func translateStorageError(err error) string {
 		return "Endpoint 为必填项"
 	case "endpoint must be an HTTP(S) origin":
 		return "Endpoint 必须是合法的 HTTP(S) 地址（不要带路径）"
+	case "quota storage limit is required":
+		return "额度保护的存储上限必须大于 0"
+	case "invalid quota upload limit":
+		return "额度保护的本月上传上限不能为负数"
+	case "invalid quota limits":
+		return "额度保护上限不能为负数"
 	case "repository must be in owner/repo format":
 		return "仓库地址格式必须为 owner/repo"
 	case "invalid repository name":
