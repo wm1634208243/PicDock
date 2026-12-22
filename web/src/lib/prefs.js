@@ -1046,6 +1046,18 @@ export function setPref(key, value) {
   write(KEYS[key], value);
   if (key === "theme") {
     write(LEGACY_THEME_KEY, value);
+    // Reset sticky structural/zoom overrides so the newly chosen skin displays its full native layout.
+    prefs.layoutOverride = false;
+    prefs.galleryLayout = "";
+    prefs.navStyle = "";
+    prefs.controlShape = "";
+    prefs.gridSize = 220;
+    removeKey(KEYS.layoutOverride);
+    removeKey(KEYS.layout);
+    removeKey(KEYS.galleryLayout);
+    removeKey(KEYS.navStyle);
+    removeKey(KEYS.controlShape);
+    removeKey(KEYS.gridSize);
     applyTheme(value);
   }
   if (key === "layout") {

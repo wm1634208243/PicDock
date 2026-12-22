@@ -542,9 +542,12 @@ describe("PicDock admin UI", () => {
     expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
     expect(document.documentElement.getAttribute("data-nav-style")).toBeNull();
 
-    // Switch to custom skin and override its structure, then restore default
+    // Switch to custom skin: previous skin's sticky overrides are cleared automatically
     await popover.findAll("button").find((b) => b.text().includes("极光快切")).trigger("click");
     expect(document.documentElement.getAttribute("data-skin-custom")).toBe("aurora-quick");
+    expect(document.documentElement.getAttribute("data-gallery-override")).toBeNull();
+    expect(document.documentElement.getAttribute("data-nav-override")).toBeNull();
+    expect(document.documentElement.getAttribute("data-shape-override")).toBeNull();
     expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("mosaic");
     await popover.get("select[aria-label='快捷图库结构']").setValue("rows");
     expect(document.documentElement.getAttribute("data-gallery-layout")).toBe("rows");
