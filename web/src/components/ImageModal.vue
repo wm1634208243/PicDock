@@ -1,18 +1,35 @@
 <script setup>
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import {
   ChevronLeft,
   ChevronRight,
+  ClipboardCopy,
   Copy,
+  Download,
   ExternalLink,
+  Grid2x2,
   ImageOff,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
+  Moon,
+  PanelRightClose,
+  PanelRightOpen,
+  RefreshCw,
   RotateCcw,
+  RotateCw,
   Save,
+  Scan,
+  Sun,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "@lucide/vue";
 import { api, buildCopyText, formatBytes, formatDate, tryCopy } from "../lib/api.js";
+
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 8;
 
 const props = defineProps({
   image: { type: Object, default: null },
@@ -41,9 +58,45 @@ const form = reactive({
 });
 const saving = ref(false);
 const imgError = ref(false);
+const imgLoaded = ref(false);
+const retryNonce = ref(0);
+const downloading = ref(false);
+const copyingImage = ref(false);
+
 const livePlaying = ref(false);
 const liveVideoRef = ref(null);
+const modalRef = ref(null);
+const stageRef = ref(null);
+const imgRef = ref(null);
+
+// Lightbox transform & view state
+const scale = ref(1);
+const panX = ref(0);
+const panY = ref(0);
+const rotation = ref(0);
+const stageBg = ref("checker"); // "checker" | "light" | "dark"
+const panelHidden = ref(false);
+const isFullscreen = ref(false);
+const dragging = ref(false);
+
 let longPressTimer = null;
+let dragPointerId = null;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragBasePanX = 0;
+let dragBasePanY = 0;
+
+// Touch gesture state (swipe & pinch)
+let touchMode = ""; // "swipe" | "pan" | "pinch"
+let touchStartX = 0;
+let touchStartY = 0;
+let touchStartPanX = 0;
+let touchStartPanY = 0;
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+let pinchStartMidX = 0;
+let pinchStartMidY = 0;
+let lastTapTime = 0;
 
 function clearLongPress() {
   if (longPressTimer) {
@@ -52,11 +105,23 @@ function clearLongPress() {
   }
 }
 
+function resetView() {
+  scale.value = 1;
+  panX.value = 0;
+  panY.value = 0;
+  rotation.value = 0;
+  dragging.value = false;
+  dragPointerId = null;
+}
+
 watch(
   () => props.image,
   (img) => {
     clearLongPress();
+    resetView();
     imgError.value = false;
+    imgLoaded.value = false;
+    retryNonce.value = 0;
     livePlaying.value = false;
     if (img) {
       form.filename = img.filename || "";
@@ -70,11 +135,171 @@ watch(
 
 const previewSrc = computed(() => {
   if (!props.image) return "";
-  if (props.trashed) {
-    return `${props.image.thumbnail_url}?full=1`;
-  }
-  return props.image.url;
+  const base = props.trashed
+    ? `${props.image.thumbnail_url}?full=1`
+    : props.image.url;
+  if (!retryNonce.value) return base;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}retry=${retryNonce.value}`;
 });
+
+const placeholderThumbSrc = computed(() => {
+  if (!props.image || props.trashed || !props.image.thumbnail_url) return "";
+  if (props.image.thumbnail_url === props.image.url) return "";
+  return props.image.thumbnail_url;
+});
+
+const zoomPercent = computed(() => Math.round(scale.value * 100));
+
+const mediaTransformStyle = computed(() => {
+  const parts = [];
+  if (panX.value !== 0 || panY.value !== 0) {
+    parts.push(`translate3d(${panX.value}px, ${panY.value}px, 0)`);
+  }
+  if (scale.value !== 1) {
+    parts.push(`scale(${scale.value})`);
+  }
+  if (rotation.value !== 0) {
+    parts.push(`rotate(${rotation.value}deg)`);
+  }
+  return {
+    transform: parts.length ? parts.join(" ") : "none",
+  };
+});
+
+const stageBgLabel = computed(() => {
+  if (stageBg.value === "light") return "浅色背景";
+  if (stageBg.value === "dark") return "深色背景";
+  return "棋盘格背景";
+});
+
+function clampScale(next) {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(next.toFixed(3))));
+}
+
+function zoomBy(factor, clientX, clientY) {
+  const prev = scale.value;
+  const next = clampScale(prev * factor);
+  if (next === prev) return;
+  if (next <= 1) {
+    scale.value = next;
+    panX.value = 0;
+    panY.value = 0;
+    return;
+  }
+  if (
+    typeof clientX === "number" &&
+    typeof clientY === "number" &&
+    stageRef.value
+  ) {
+    const rect = stageRef.value.getBoundingClientRect();
+    const cx = clientX - (rect.left + rect.width / 2);
+    const cy = clientY - (rect.top + rect.height / 2);
+    const ratio = next / prev;
+    panX.value = cx - (cx - panX.value) * ratio;
+    panY.value = cy - (cy - panY.value) * ratio;
+  }
+  scale.value = next;
+}
+
+function zoomIn() {
+  zoomBy(1.25);
+}
+
+function zoomOut() {
+  zoomBy(1 / 1.25);
+}
+
+function toggleActualSize() {
+  if (scale.value > 1.02) {
+    scale.value = 1;
+    panX.value = 0;
+    panY.value = 0;
+    return;
+  }
+  const el = imgRef.value;
+  let target = 2;
+  if (el && el.naturalWidth > 0) {
+    const rect = el.getBoundingClientRect();
+    const rotated = Math.abs(rotation.value) % 180 === 90;
+    const displayedW = rotated ? rect.height : rect.width;
+    if (displayedW > 0) {
+      const ratio = el.naturalWidth / displayedW;
+      if (ratio > 1.08) {
+        target = clampScale(ratio);
+      }
+    }
+  }
+  scale.value = target;
+  panX.value = 0;
+  panY.value = 0;
+}
+
+function rotateCW() {
+  rotation.value += 90;
+}
+
+function rotateCCW() {
+  rotation.value -= 90;
+}
+
+function cycleStageBg() {
+  const order = ["checker", "light", "dark"];
+  const idx = order.indexOf(stageBg.value);
+  stageBg.value = order[(idx + 1) % order.length];
+}
+
+function togglePanel() {
+  panelHidden.value = !panelHidden.value;
+}
+
+async function toggleFullscreen() {
+  if (typeof document === "undefined") return;
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else if (modalRef.value?.requestFullscreen) {
+      await modalRef.value.requestFullscreen();
+    } else {
+      emit("notify", "当前浏览器不支持全屏模式", true);
+    }
+  } catch {
+    emit("notify", "无法切换全屏模式", true);
+  }
+}
+
+function onFullscreenChange() {
+  isFullscreen.value =
+    typeof document !== "undefined" &&
+    Boolean(document.fullscreenElement && document.fullscreenElement === modalRef.value);
+}
+
+function onStageWheel(event) {
+  if (imgError.value || livePlaying.value) return;
+  const factor = event.deltaY < 0 ? 1.18 : 1 / 1.18;
+  zoomBy(factor, event.clientX, event.clientY);
+}
+
+function onStageDblClick(event) {
+  if (event.target?.closest("button") || imgError.value) return;
+  toggleActualSize();
+}
+
+function retryLoad() {
+  imgError.value = false;
+  imgLoaded.value = false;
+  retryNonce.value += 1;
+}
+
+function onImgLoad() {
+  imgLoaded.value = true;
+  imgError.value = false;
+}
+
+function onImgError() {
+  imgLoaded.value = true;
+  imgError.value = true;
+}
 
 function startLive() {
   if (!props.image?.is_live || !props.image?.live_video_url || props.trashed) return;
@@ -111,19 +336,150 @@ function stopLive() {
 }
 
 function onStagePointerDown(event) {
-  if (!props.image?.is_live || !props.image?.live_video_url || props.trashed) return;
   if (event.target?.closest("button")) return;
-  clearLongPress();
-  longPressTimer = setTimeout(() => {
-    longPressTimer = null;
-    startLive();
-  }, 220);
+  // Touch interactions are handled by dedicated touch handlers (swipe & pinch)
+  if (event.pointerType === "touch") {
+    if (
+      scale.value <= 1 &&
+      props.image?.is_live &&
+      props.image?.live_video_url &&
+      !props.trashed
+    ) {
+      clearLongPress();
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        startLive();
+      }, 220);
+    }
+    return;
+  }
+  if (event.button !== 0) return;
+
+  if (scale.value > 1) {
+    event.preventDefault();
+    dragging.value = true;
+    dragPointerId = event.pointerId;
+    dragStartX = event.clientX;
+    dragStartY = event.clientY;
+    dragBasePanX = panX.value;
+    dragBasePanY = panY.value;
+    stageRef.value?.setPointerCapture?.(event.pointerId);
+    return;
+  }
+
+  if (props.image?.is_live && props.image?.live_video_url && !props.trashed) {
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      startLive();
+    }, 220);
+  }
 }
 
-function onStagePointerUp() {
+function onStagePointerMove(event) {
+  if (!dragging.value || event.pointerId !== dragPointerId) return;
+  panX.value = dragBasePanX + (event.clientX - dragStartX);
+  panY.value = dragBasePanY + (event.clientY - dragStartY);
+}
+
+function onStagePointerUp(event) {
   clearLongPress();
+  if (dragging.value && (!event || event.pointerId === dragPointerId)) {
+    dragging.value = false;
+    if (dragPointerId !== null) {
+      stageRef.value?.releasePointerCapture?.(dragPointerId);
+      dragPointerId = null;
+    }
+  }
   if (livePlaying.value) {
     stopLive();
+  }
+}
+
+function getTouchDistance(t1, t2) {
+  return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+}
+
+function onStageTouchStart(event) {
+  if (event.target?.closest("button")) return;
+  const touches = event.touches;
+  if (touches.length === 2) {
+    clearLongPress();
+    touchMode = "pinch";
+    pinchStartDist = getTouchDistance(touches[0], touches[1]) || 1;
+    pinchStartScale = scale.value;
+    pinchStartMidX = (touches[0].clientX + touches[1].clientX) / 2;
+    pinchStartMidY = (touches[0].clientY + touches[1].clientY) / 2;
+    touchStartPanX = panX.value;
+    touchStartPanY = panY.value;
+    return;
+  }
+  if (touches.length === 1) {
+    const now = Date.now();
+    if (now - lastTapTime < 280) {
+      lastTapTime = 0;
+      clearLongPress();
+      toggleActualSize();
+      return;
+    }
+    lastTapTime = now;
+    touchStartX = touches[0].clientX;
+    touchStartY = touches[0].clientY;
+    touchStartPanX = panX.value;
+    touchStartPanY = panY.value;
+    touchMode = scale.value > 1 ? "pan" : "swipe";
+  }
+}
+
+function onStageTouchMove(event) {
+  const touches = event.touches;
+  if (touchMode === "pinch" && touches.length === 2) {
+    event.preventDefault();
+    const dist = getTouchDistance(touches[0], touches[1]);
+    const next = clampScale(pinchStartScale * (dist / pinchStartDist));
+    scale.value = next;
+    if (next <= 1) {
+      panX.value = 0;
+      panY.value = 0;
+    } else {
+      const midX = (touches[0].clientX + touches[1].clientX) / 2;
+      const midY = (touches[0].clientY + touches[1].clientY) / 2;
+      panX.value = touchStartPanX + (midX - pinchStartMidX);
+      panY.value = touchStartPanY + (midY - pinchStartMidY);
+    }
+    return;
+  }
+  if (touchMode === "pan" && touches.length === 1) {
+    event.preventDefault();
+    clearLongPress();
+    panX.value = touchStartPanX + (touches[0].clientX - touchStartX);
+    panY.value = touchStartPanY + (touches[0].clientY - touchStartY);
+    return;
+  }
+  if (touchMode === "swipe" && touches.length === 1) {
+    const dx = Math.abs(touches[0].clientX - touchStartX);
+    const dy = Math.abs(touches[0].clientY - touchStartY);
+    if (dx > 12 || dy > 12) {
+      clearLongPress();
+    }
+  }
+}
+
+function onStageTouchEnd(event) {
+  clearLongPress();
+  if (touchMode === "swipe" && !livePlaying.value && event.changedTouches?.length === 1) {
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0 && props.hasNext) {
+        emit("next");
+      } else if (dx > 0 && props.hasPrev) {
+        emit("prev");
+      }
+    }
+  }
+  if (event.touches.length === 0) {
+    touchMode = "";
   }
 }
 
@@ -133,6 +489,134 @@ function toggleLive() {
     stopLive();
   } else {
     startLive();
+  }
+}
+
+function onKeydown(event) {
+  if (!props.image) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const tag = event.target?.tagName?.toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) {
+    return;
+  }
+  switch (event.key) {
+    case "+":
+    case "=":
+      event.preventDefault();
+      zoomIn();
+      break;
+    case "-":
+    case "_":
+      event.preventDefault();
+      zoomOut();
+      break;
+    case "0":
+      event.preventDefault();
+      resetView();
+      break;
+    case "1":
+      event.preventDefault();
+      toggleActualSize();
+      break;
+    case "r":
+      event.preventDefault();
+      rotateCW();
+      break;
+    case "R":
+      event.preventDefault();
+      rotateCCW();
+      break;
+    case "i":
+    case "I":
+      event.preventDefault();
+      togglePanel();
+      break;
+    case "f":
+    case "F":
+      event.preventDefault();
+      toggleFullscreen();
+      break;
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+});
+
+onUnmounted(() => {
+  clearLongPress();
+  window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("fullscreenchange", onFullscreenChange);
+  if (typeof document !== "undefined" && document.fullscreenElement === modalRef.value) {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+
+async function downloadOriginal() {
+  if (!props.image || downloading.value) return;
+  const filename = props.image.filename || `${props.image.id}.${props.image.extension || "img"}`;
+  downloading.value = true;
+  try {
+    const res = await fetch(previewSrc.value, { credentials: "same-origin" });
+    if (!res.ok) throw new Error("fetch_failed");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    const a = document.createElement("a");
+    a.href = previewSrc.value;
+    a.download = filename;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    downloading.value = false;
+  }
+}
+
+async function copyImageBlob() {
+  if (!props.image || copyingImage.value) return;
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === "undefined"
+  ) {
+    emit("notify", "当前浏览器或非 HTTPS 环境不支持直接复制图片，请复制直链", true);
+    return;
+  }
+  copyingImage.value = true;
+  try {
+    const res = await fetch(previewSrc.value, { credentials: "same-origin" });
+    if (!res.ok) throw new Error("fetch_failed");
+    const rawBlob = await res.blob();
+    let pngBlob = rawBlob;
+    if (rawBlob.type !== "image/png") {
+      const bitmap = await createImageBitmap(rawBlob);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas_failed");
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close?.();
+      pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!pngBlob) throw new Error("to_blob_failed");
+    }
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+    emit("notify", "已复制图片到剪贴板");
+  } catch {
+    emit("notify", "复制图片失败（可能受跨域或浏览器权限限制）", true);
+  } finally {
+    copyingImage.value = false;
   }
 }
 
@@ -187,28 +671,69 @@ async function saveMetadata() {
 <template>
   <div v-if="image" class="modal-backdrop" @click.self="$emit('close')">
     <section
+      ref="modalRef"
       class="modal modal-xl"
+      :class="{ 'is-fullscreen': isFullscreen, 'panel-hidden': panelHidden }"
       role="dialog"
       aria-modal="true"
       aria-label="图片详情"
     >
       <div class="modal-head">
-        <h2>{{ image.filename }}</h2>
-        <button
-          type="button"
-          class="btn-icon"
-          aria-label="关闭图片详情"
-          @click="$emit('close')"
-        >
-          <X :size="18" />
-        </button>
+        <div class="modal-head-title">
+          <h2>{{ image.filename }}</h2>
+          <span class="muted modal-head-meta">
+            {{ image.width }} × {{ image.height }} · {{ (image.extension || "").toUpperCase() }} · {{ formatBytes(image.size) }}
+          </span>
+        </div>
+        <div class="modal-head-actions">
+          <button
+            type="button"
+            class="btn-icon"
+            :aria-label="panelHidden ? '展开信息栏' : '收起信息栏'"
+            :title="panelHidden ? '展开信息栏 (I)' : '收起信息栏 (I)'"
+            @click="togglePanel"
+          >
+            <PanelRightOpen v-if="panelHidden" :size="17" />
+            <PanelRightClose v-else :size="17" />
+          </button>
+          <button
+            type="button"
+            class="btn-icon"
+            :aria-label="isFullscreen ? '退出全屏' : '全屏预览'"
+            :title="isFullscreen ? '退出全屏 (F)' : '全屏预览 (F)'"
+            @click="toggleFullscreen"
+          >
+            <Minimize2 v-if="isFullscreen" :size="17" />
+            <Maximize2 v-else :size="17" />
+          </button>
+          <button
+            type="button"
+            class="btn-icon"
+            aria-label="关闭图片详情"
+            @click="$emit('close')"
+          >
+            <X :size="18" />
+          </button>
+        </div>
       </div>
-      <div class="detail-layout">
+
+      <div class="detail-layout" :class="{ 'panel-hidden': panelHidden }">
         <div
-          class="detail-stage checkerboard"
+          ref="stageRef"
+          class="detail-stage"
+          :class="[
+            stageBg === 'checker' ? 'checkerboard' : `stage-bg-${stageBg}`,
+            { 'is-zoomed': scale > 1, 'is-dragging': dragging },
+          ]"
+          @wheel.prevent="onStageWheel"
+          @dblclick="onStageDblClick"
           @pointerdown="onStagePointerDown"
+          @pointermove="onStagePointerMove"
           @pointerup="onStagePointerUp"
           @pointercancel="onStagePointerUp"
+          @touchstart="onStageTouchStart"
+          @touchmove="onStageTouchMove"
+          @touchend="onStageTouchEnd"
           @contextmenu="image.is_live && !trashed && $event.preventDefault()"
         >
           <button
@@ -225,47 +750,170 @@ async function saveMetadata() {
             <span class="live-dot" aria-hidden="true"></span>
             <span>{{ livePlaying ? "LIVE 播放中" : "LIVE" }}</span>
           </button>
+
+          <div v-if="!imgLoaded && !imgError" class="stage-loading-pill" aria-live="polite">
+            <LoaderCircle :size="14" class="spin" />
+            <span>加载原图中…</span>
+          </div>
+
           <button
             v-if="hasPrev"
             type="button"
             class="nav-arrow prev"
             aria-label="上一张"
-            @click="$emit('prev')"
+            @click.stop="$emit('prev')"
           >
             <ChevronLeft :size="20" />
           </button>
+
           <div v-if="imgError" class="img-fallback">
             <ImageOff :size="32" />
             <span>图片预览加载失败</span>
+            <button type="button" class="btn btn-secondary btn-sm" @click.stop="retryLoad">
+              <RefreshCw :size="14" />重试加载
+            </button>
           </div>
-          <img
+
+          <div
             v-else
-            :src="previewSrc"
-            :alt="image.alt || image.filename"
-            @error="imgError = true"
-          />
-          <video
-            v-if="image.is_live && image.live_video_url && !trashed"
-            ref="liveVideoRef"
-            class="live-video-layer"
-            :class="{ active: livePlaying }"
-            :src="image.live_video_url"
-            playsinline
-            preload="metadata"
-            @ended="livePlaying = false"
-          ></video>
+            class="stage-media-wrap"
+            :class="{ 'is-dragging': dragging }"
+            :style="mediaTransformStyle"
+          >
+            <img
+              v-if="placeholderThumbSrc && !imgLoaded"
+              :src="placeholderThumbSrc"
+              :alt="image.alt || image.filename"
+              class="stage-thumb-placeholder"
+              draggable="false"
+            />
+            <img
+              ref="imgRef"
+              :src="previewSrc"
+              :alt="image.alt || image.filename"
+              class="stage-main-img"
+              :class="{ 'is-loading': !imgLoaded && Boolean(placeholderThumbSrc) }"
+              draggable="false"
+              @load="onImgLoad"
+              @error="onImgError"
+            />
+            <video
+              v-if="image.is_live && image.live_video_url && !trashed"
+              ref="liveVideoRef"
+              class="live-video-layer"
+              :class="{ active: livePlaying }"
+              :src="image.live_video_url"
+              playsinline
+              preload="metadata"
+              @ended="livePlaying = false"
+            ></video>
+          </div>
+
           <button
             v-if="hasNext"
             type="button"
             class="nav-arrow next"
             aria-label="下一张"
-            @click="$emit('next')"
+            @click.stop="$emit('next')"
           >
             <ChevronRight :size="20" />
           </button>
+
+          <!-- Floating lightbox toolbar -->
+          <div class="lightbox-toolbar" role="toolbar" aria-label="预览工具栏" @click.stop>
+            <button
+              type="button"
+              class="lb-btn"
+              aria-label="缩小"
+              title="缩小 (-)"
+              :disabled="scale <= MIN_SCALE"
+              @click="zoomOut"
+            >
+              <ZoomOut :size="15" />
+            </button>
+            <button
+              type="button"
+              class="lb-btn lb-zoom-readout"
+              aria-label="重置视图"
+              title="重置缩放与旋转 (0)"
+              @click="resetView"
+            >
+              {{ zoomPercent }}%
+            </button>
+            <button
+              type="button"
+              class="lb-btn"
+              aria-label="放大"
+              title="放大 (+)"
+              :disabled="scale >= MAX_SCALE"
+              @click="zoomIn"
+            >
+              <ZoomIn :size="15" />
+            </button>
+            <button
+              type="button"
+              class="lb-btn"
+              aria-label="切换 1:1 原始像素"
+              title="切换 1:1 原始像素 / 适应窗口 (1 或双击)"
+              @click="toggleActualSize"
+            >
+              <Scan :size="15" />
+            </button>
+            <span class="lb-sep" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="lb-btn"
+              aria-label="逆时针旋转 90 度"
+              title="逆时针旋转 90° (Shift+R)"
+              @click="rotateCCW"
+            >
+              <RotateCcw :size="15" />
+            </button>
+            <button
+              type="button"
+              class="lb-btn"
+              aria-label="顺时针旋转 90 度"
+              title="顺时针旋转 90° (R)"
+              @click="rotateCW"
+            >
+              <RotateCw :size="15" />
+            </button>
+            <span class="lb-sep" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="lb-btn"
+              :aria-label="`切换背景：当前${stageBgLabel}`"
+              :title="`切换背景（当前：${stageBgLabel}）`"
+              @click="cycleStageBg"
+            >
+              <Sun v-if="stageBg === 'light'" :size="15" />
+              <Moon v-else-if="stageBg === 'dark'" :size="15" />
+              <Grid2x2 v-else :size="15" />
+            </button>
+            <button
+              type="button"
+              class="lb-btn"
+              :aria-label="panelHidden ? '展开信息栏' : '收起信息栏'"
+              :title="panelHidden ? '展开信息栏 (I)' : '收起信息栏 (I)'"
+              @click="togglePanel"
+            >
+              <PanelRightOpen v-if="panelHidden" :size="15" />
+              <PanelRightClose v-else :size="15" />
+            </button>
+            <button
+              type="button"
+              class="lb-btn"
+              :aria-label="isFullscreen ? '退出全屏' : '全屏预览'"
+              :title="isFullscreen ? '退出全屏 (F)' : '全屏预览 (F)'"
+              @click="toggleFullscreen"
+            >
+              <Minimize2 v-if="isFullscreen" :size="15" />
+              <Maximize2 v-else :size="15" />
+            </button>
+          </div>
         </div>
 
-        <div class="detail-panel">
+        <div v-show="!panelHidden" class="detail-panel">
           <template v-if="!trashed">
             <div class="field">
               <span class="field-label">图片直链</span>
@@ -305,6 +953,26 @@ async function saveMetadata() {
                 @click="copyRaw('实况视频直链', image.live_video_url)"
               >
                 实况视频
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="copyingImage"
+                @click="copyImageBlob"
+              >
+                <LoaderCircle v-if="copyingImage" :size="14" class="spin" />
+                <ClipboardCopy v-else :size="14" />
+                复制图片
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="downloading"
+                @click="downloadOriginal"
+              >
+                <LoaderCircle v-if="downloading" :size="14" class="spin" />
+                <Download v-else :size="14" />
+                下载原图
               </button>
               <a
                 class="btn btn-ghost btn-sm"
