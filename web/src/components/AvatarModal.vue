@@ -544,11 +544,11 @@ function close() {
           >
             <Upload :size="24" />
             <strong>点击选择或拖拽图片到此处</strong>
-            <span class="muted" style="font-size: 12.5px">支持 PNG、JPEG、WebP、GIF，选好后可自由拖动缩放裁切</span>
+            <span class="muted" style="font-size: 12.5px">支持 PNG、JPEG、WebP、GIF、AVIF，选好后可自由拖动缩放裁切</span>
             <input
               ref="fileInput"
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif,.avif"
               style="display: none"
               @change="onFileChange"
             />

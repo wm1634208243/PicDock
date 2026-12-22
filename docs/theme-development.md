@@ -175,7 +175,7 @@ window.__PICDOCK_THEME_CONFIG__ = {
 | `page_size` | 每页条数（1–100） | `24` |
 | `album_id` | 按相册 UUID 筛选 | 空 |
 | `q` | 关键词搜索（匹配文件名、Alt、标签） | 空 |
-| `format` | 格式筛选：`jpg` / `jpeg` / `png` / `gif` / `webp` | 空 |
+| `format` | 格式筛选：`jpg` / `jpeg` / `png` / `gif` / `webp` / `avif` | 空 |
 | `sort` | 排序：`newest`（最新） / `oldest`（最早） | `newest` |
 
 响应示例：

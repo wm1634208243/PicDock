@@ -136,7 +136,7 @@ func (s *Server) publicImages(w http.ResponseWriter, r *http.Request) error {
 	}
 	if format == "jpg" || format == "jpeg" {
 		conds = append(conds, "i.extension IN ('jpg','jpeg')")
-	} else if format == "png" || format == "gif" || format == "webp" {
+	} else if format == "png" || format == "gif" || format == "webp" || format == "avif" {
 		args = append(args, format)
 		conds = append(conds, fmt.Sprintf("i.extension = $%d", len(args)))
 	}

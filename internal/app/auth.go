@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"image"
 	"io"
 	"net"
 	"net/http"
@@ -274,20 +273,20 @@ func validateAvatarURL(raw string) (string, error) {
 		}
 		header := strings.ToLower(v[:comma])
 		switch header {
-		case "data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64", "data:image/gif;base64":
+		case "data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64", "data:image/gif;base64", "data:image/avif;base64":
 		default:
-			return "", problem(400, "invalid_avatar", "仅支持 PNG、JPEG、WebP 或 GIF 头像图片")
+			return "", problem(400, "invalid_avatar", "仅支持 PNG、JPEG、WebP、GIF 或 AVIF 头像图片")
 		}
 		decoded, err := base64.StdEncoding.DecodeString(v[comma+1:])
 		if err != nil || len(decoded) == 0 {
 			return "", problem(400, "invalid_avatar", "头像图片编码无效")
 		}
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(decoded))
+		cfg, format, err := decodeImageConfig(bytes.NewReader(decoded))
 		if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 2048 || cfg.Height > 2048 {
 			return "", problem(400, "invalid_avatar", "无法解析头像图片或尺寸超出限制")
 		}
-		if format != "png" && format != "jpeg" && format != "webp" && format != "gif" {
-			return "", problem(400, "invalid_avatar", "仅支持 PNG、JPEG、WebP 或 GIF 头像图片")
+		if format != "png" && format != "jpeg" && format != "webp" && format != "gif" && format != "avif" {
+			return "", problem(400, "invalid_avatar", "仅支持 PNG、JPEG、WebP、GIF 或 AVIF 头像图片")
 		}
 		return v, nil
 	}

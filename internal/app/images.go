@@ -158,11 +158,11 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer reader.Close()
-	cfg, format, err := image.DecodeConfig(reader)
+	cfg, format, err := decodeImageConfig(reader)
 	if err != nil {
-		return problem(400, "invalid_image", "仅支持 JPEG、PNG、GIF 和 WebP 图片格式。")
+		return problem(400, "invalid_image", "仅支持 JPEG、PNG、GIF、WebP 和 AVIF 图片格式。")
 	}
-	extensions := map[string]string{"jpeg": "jpg", "png": "png", "gif": "gif", "webp": "webp"}
+	extensions := map[string]string{"jpeg": "jpg", "png": "png", "gif": "gif", "webp": "webp", "avif": "avif"}
 	ext, ok := extensions[format]
 	if !ok || cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 100_000_000 {
 		return problem(400, "invalid_image", "图片尺寸无效或超过一亿像素。")
@@ -481,7 +481,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 		if fmtVal == "jpeg" {
 			fmtVal = "jpg"
 		}
-		if fmtVal == "jpg" || fmtVal == "png" || fmtVal == "gif" || fmtVal == "webp" {
+		if fmtVal == "jpg" || fmtVal == "png" || fmtVal == "gif" || fmtVal == "webp" || fmtVal == "avif" {
 			args = append(args, fmtVal)
 			filter += ` AND i.extension=$` + strconv.Itoa(len(args))
 		}
@@ -1240,7 +1240,7 @@ func (s *Server) createThumbnail(ctx context.Context, entry cachedImage, target 
 		return err
 	}
 	defer object.Close()
-	source, _, err := image.Decode(object)
+	source, _, err := decodeImage(object)
 	if err != nil {
 		return err
 	}

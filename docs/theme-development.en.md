@@ -124,7 +124,7 @@ All endpoints use `GET` and return `{ "success": true, "data": ... }`. When the 
 
 - **`GET /api/public/site`**: Returns `{ enabled, title, subtitle, scope, active_theme, theme_config, version }`.
 - **`GET /api/public/albums`**: Returns visible albums `[{ id, name, image_count, cover_url }]`.
-- **`GET /api/public/images`**: Supports `page` (default `1`), `page_size` (1–100, default `24`), `album_id`, `q`, `format` (`jpg`/`jpeg`/`png`/`gif`/`webp`), and `sort` (`newest`/`oldest`). Returns `{ items, total, page, page_size }`.
+- **`GET /api/public/images`**: Supports `page` (default `1`), `page_size` (1–100, default `24`), `album_id`, `q`, `format` (`jpg`/`jpeg`/`png`/`gif`/`webp`/`avif`), and `sort` (`newest`/`oldest`). Returns `{ items, total, page, page_size }`.
 
 Trashed/pending images, storage credentials, and upload tokens are never exposed.
 

@@ -50,6 +50,7 @@ var (
 		".jpg":   "image/jpeg",
 		".jpeg":  "image/jpeg",
 		".webp":  "image/webp",
+		".avif":  "image/avif",
 		".gif":   "image/gif",
 		".svg":   "image/svg+xml",
 		".woff2": "font/woff2",
@@ -885,7 +886,7 @@ func parseThemeZipBytes(data []byte) (*parsedThemePack, error) {
 
 	previewRaw := strings.TrimSpace(m.Preview)
 	if previewRaw == "" {
-		for _, candidate := range []string{"preview.png", "preview.webp", "preview.jpg", "preview.jpeg", "preview.svg"} {
+		for _, candidate := range []string{"preview.png", "preview.webp", "preview.avif", "preview.jpg", "preview.jpeg", "preview.svg"} {
 			if _, exists := files[candidate]; exists {
 				previewRaw = candidate
 				break

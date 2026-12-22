@@ -266,7 +266,7 @@ function isLiveVideoFile(file) {
 function isImageFile(file) {
   if (!file) return false;
   if (file.type) return file.type.startsWith("image/");
-  return /\.(jpe?g|png|gif|webp)$/i.test(file.name || "");
+  return /\.(jpe?g|png|gif|webp|avif)$/i.test(file.name || "");
 }
 
 function fileBaseKey(name) {
@@ -467,7 +467,7 @@ onUnmounted(() => {
     <div class="drop-overlay-inner">
       <Upload :size="36" />
       <h2>松开以上传图片</h2>
-      <p class="muted">支持 JPG、PNG、GIF、WebP 及实况照片（苹果同名图+MOV / 安卓动态 JPG）</p>
+      <p class="muted">支持 JPG、PNG、GIF、WebP、AVIF 及实况照片（苹果同名图+MOV / 安卓动态 JPG）</p>
     </div>
   </div>
 
@@ -504,7 +504,7 @@ onUnmounted(() => {
     <div class="upload-icon-box"><Upload :size="22" /></div>
     <div class="upload-body">
       <h2>{{ uploading ? "正在上传，请稍候…" : "拖拽到页面任意位置、粘贴（Ctrl+V），或点击上传" }}</h2>
-      <p>支持 JPG、PNG、GIF、WebP 及实况照片（苹果同名图+MOV / 安卓动态 JPG 自动识别），单文件上限 {{ maxUploadMb }} MB</p>
+      <p>支持 JPG、PNG、GIF、WebP、AVIF 及实况照片（苹果同名图+MOV / 安卓动态 JPG 自动识别），单文件上限 {{ maxUploadMb }} MB</p>
       <div class="upload-options">
         <label class="upload-opt">
           <span>存储</span>
@@ -558,7 +558,7 @@ onUnmounted(() => {
       class="sr-only"
       type="file"
       multiple
-      accept="image/jpeg,image/png,image/gif,image/webp,video/quicktime,video/mp4,.mov,.mp4"
+      accept="image/jpeg,image/png,image/gif,image/webp,image/avif,.avif,video/quicktime,video/mp4,.mov,.mp4"
       aria-label="选择上传图片"
       @change="handleFiles($event.target.files)"
     />
@@ -624,6 +624,7 @@ onUnmounted(() => {
         <option value="png">PNG</option>
         <option value="gif">GIF</option>
         <option value="webp">WebP</option>
+        <option value="avif">AVIF</option>
       </select>
       <select v-model="sort" class="select" aria-label="排序方式" @change="page = 1; load()">
         <option value="newest">最新上传</option>

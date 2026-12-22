@@ -33,7 +33,7 @@
 - **公开画廊 & 可插拔 SPA 主题包**：管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式画廊与 `.zip` 模板。详见 [主题与皮肤包开发文档](docs/theme-development.md)。
 - **账号安全、备份恢复与部署**：支持点击左下角头像直接**从图片库挑选、本地上传或填直链并自由圆形裁切自定义头像**；内置 **TOTP 两步验证（2FA）**、**安全审计日志（保留 180 天）**、**元数据 JSON 备份导出与一键导入恢复**、可配置直链 `Cache-Control` 缓存时长、Session 绑定 HMAC CSRF 令牌、同源公开画廊与后台 API 隔离、SSRF Link-Local 拦截、AES-256-GCM 加密存储凭证与 2FA 密钥、Docker Compose 部署与 GHCR 预构建镜像。
 
-当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP 及实况伴生视频（`.MOV`/`.MP4`），默认单文件上限 20 MB，可配置为 1–512 MB。上传时采用流式处理与格式/尺寸校验，上限为一亿像素。
+当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP、AVIF 及实况伴生视频（`.MOV`/`.MP4`），默认单文件上限 20 MB，可配置为 1–512 MB。上传时采用流式处理与格式/尺寸校验，上限为一亿像素。
 
 ## 快速部署
 
