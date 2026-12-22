@@ -30,7 +30,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const AppVersion = "1.4.4"
+const AppVersion = "1.4.5"
 
 type Server struct {
 	cfg              Config
