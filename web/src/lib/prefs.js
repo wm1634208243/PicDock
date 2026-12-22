@@ -88,8 +88,8 @@ export const THEME_OPTIONS = [
   {
     id: "soft",
     label: "晴岚",
-    desc: "晨雾渐变 · 悬浮云栏 · 柔圆卡片",
-    swatches: ["#f1effe", "#ffffff", "#6b5ce7", "#f29b57"],
+    desc: "液态玻璃 · 悬浮高光 · 透光折射",
+    swatches: ["#c9dcff", "#f6d8ff", "#ffffff", "#3b6ef5"],
   },
   {
     id: "dark",
@@ -106,14 +106,14 @@ export const THEME_OPTIONS = [
   {
     id: "photo",
     label: "胶片",
-    desc: "暗房琥珀 · 磨砂顶栏 · 沉浸拼图",
+    desc: "暗房琥珀 · 熏黑玻璃 · 沉浸拼图",
     swatches: ["#110d0b", "#3d2618", "#e5a44d", "#f6efe6"],
   },
   {
     id: "system",
     label: "跟随系统",
     desc: "自动在晴岚与玄夜间切换",
-    swatches: ["#f1effe", "#6b5ce7", "#08090c", "#2dd4bf"],
+    swatches: ["#c9dcff", "#3b6ef5", "#08090c", "#2dd4bf"],
   },
 ];
 
