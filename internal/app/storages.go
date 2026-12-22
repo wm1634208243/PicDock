@@ -447,7 +447,10 @@ func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, s
 	}
 	defer reservation.Rollback(ctx)
 	if err = s.enforceStorageQuotaTx(ctx, reservation, dstConfig, dstID, incomingBytes, incomingObjects); err != nil {
-		return problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")
+		if errors.Is(err, errQuotaExceeded) {
+			return problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")
+		}
+		return err
 	}
 	if err = reservation.Commit(ctx); err != nil {
 		return err

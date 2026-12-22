@@ -350,7 +350,10 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 	}
 	defer reservation.Rollback(r.Context())
 	if err = s.enforceStorageQuotaTx(r.Context(), reservation, record.Config, storageID, uploadSize+liveSize, incomingObjects); err != nil {
-		return problem(413, "storage_quota_exceeded", "已达到存储额度保护上限，本次上传已停止。")
+		if errors.Is(err, errQuotaExceeded) {
+			return problem(413, "storage_quota_exceeded", "已达到存储额度保护上限，本次上传已停止。")
+		}
+		return err
 	}
 	_, err = reservation.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,live_video_key,live_video_mime,live_video_size,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending')`, id, storageID, albumID, key, filename, alt, tags, mime, ext, uploadSize, cfg.Width, cfg.Height, sum, liveKey, liveMime, liveSize)
 	if err != nil {
