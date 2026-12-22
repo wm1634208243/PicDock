@@ -51,11 +51,11 @@ WHERE storage_id = $1`, storageID).Scan(&usage.StoredBytes, &usage.StoredObjects
 	// writes in the usage table even if a failed upload record is cleaned up.
 	if _, err = q.Exec(ctx, `
 INSERT INTO storage_quota_usage(storage_id, period_start, objects, bytes)
-SELECT $1, $2,
+SELECT $1, ($2::timestamptz AT TIME ZONE 'UTC')::date,
        COUNT(*) + COUNT(NULLIF(live_video_key, '')),
        COALESCE(SUM(size + live_video_size), 0)
 FROM images
-WHERE storage_id = $1 AND created_at >= $2
+WHERE storage_id = $1 AND created_at >= $2::timestamptz
 ON CONFLICT (storage_id, period_start) DO NOTHING`, storageID, periodStart); err != nil {
 		return usage, err
 	}
