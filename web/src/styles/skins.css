@@ -664,6 +664,12 @@ html[data-theme="soft"]:not([data-skin-custom]) .login-card {
     border-left: 0;
     border-right: 0;
     border-top: 0;
+    border-bottom: 1px solid rgba(24, 42, 92, 0.08);
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.84) 0%,
+      rgba(248, 251, 255, 0.74) 100%
+    );
   }
   html[data-theme="soft"]:not([data-skin-custom]):not([data-nav-override]) .sidebar {
     position: fixed;
@@ -671,8 +677,8 @@ html[data-theme="soft"]:not([data-skin-custom]) .login-card {
     bottom: 0;
     left: 0;
     height: 100vh;
-    border-radius: 0;
-    background: rgba(248, 251, 255, 0.9);
+    border-radius: 0 24px 24px 0;
+    background: rgba(248, 251, 255, 0.92);
   }
   html[data-theme="soft"]:not([data-skin-custom]):not([data-gallery-override]) .image-grid:not([data-custom-size="true"]) {
     gap: 12px;

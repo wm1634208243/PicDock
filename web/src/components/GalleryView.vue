@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -67,8 +68,20 @@ const uploadItems = ref([]);
 const draggingZone = ref(false);
 const globalDrag = ref(false);
 const moveAlbumId = ref("");
+const mobileUploadOptsOpen = ref(false);
+const mobileFiltersOpen = ref(false);
 let dragDepth = 0;
 let searchTimer;
+
+const activeFilterCount = computed(
+  () =>
+    [
+      filterStorage.value,
+      filterAlbum.value,
+      filterFormat.value,
+      sort.value !== "newest" ? sort.value : "",
+    ].filter(Boolean).length,
+);
 
 const defaultStorage = computed(
   () => props.storages.find((s) => s.is_default) || props.storages[0],
@@ -496,7 +509,7 @@ onUnmounted(() => {
 
   <section
     class="upload-panel"
-    :class="{ dragging: draggingZone }"
+    :class="{ dragging: draggingZone, 'mobile-opts-open': mobileUploadOptsOpen }"
     @dragover.prevent="draggingZone = true"
     @dragleave.prevent="draggingZone = false"
     @drop.prevent.stop="draggingZone = false; globalDrag = false; dragDepth = 0; handleFiles($event.dataTransfer.files)"
@@ -548,11 +561,24 @@ onUnmounted(() => {
         </label>
       </div>
     </div>
-    <button type="button" class="btn btn-primary" :disabled="uploading" @click="uploader.click()">
-      <LoaderCircle v-if="uploading" :size="15" class="spin" />
-      <Upload v-else :size="15" />
-      选择图片
-    </button>
+    <div class="upload-actions">
+      <button type="button" class="btn btn-primary" :disabled="uploading" @click="uploader.click()">
+        <LoaderCircle v-if="uploading" :size="15" class="spin" />
+        <Upload v-else :size="15" />
+        选择图片
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm mobile-only-toggle"
+        :class="{ active: mobileUploadOptsOpen }"
+        :aria-expanded="mobileUploadOptsOpen"
+        aria-label="展开或收起上传选项"
+        @click="mobileUploadOptsOpen = !mobileUploadOptsOpen"
+      >
+        <SlidersHorizontal :size="14" />
+        选项
+      </button>
+    </div>
     <input
       ref="uploader"
       class="sr-only"
@@ -597,7 +623,7 @@ onUnmounted(() => {
   </section>
 
   <!-- Filter & view toolbar -->
-  <div class="toolbar">
+  <div class="toolbar" :class="{ 'mobile-filters-open': mobileFiltersOpen }">
     <div class="toolbar-group">
       <div class="search-box">
         <Search :size="15" />
@@ -609,16 +635,27 @@ onUnmounted(() => {
           @input="onSearch"
         />
       </div>
-      <select v-model="filterStorage" class="select" aria-label="筛选存储" @change="page = 1; load()">
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm mobile-only-toggle"
+        :class="{ active: mobileFiltersOpen || activeFilterCount > 0 }"
+        :aria-expanded="mobileFiltersOpen"
+        aria-label="展开或收起筛选条件"
+        @click="mobileFiltersOpen = !mobileFiltersOpen"
+      >
+        <SlidersHorizontal :size="14" />
+        筛选<span v-if="activeFilterCount" class="mobile-filter-badge">{{ activeFilterCount }}</span>
+      </button>
+      <select v-model="filterStorage" class="select mobile-filter-field" aria-label="筛选存储" @change="page = 1; load()">
         <option value="">全部存储</option>
         <option v-for="s in storages" :key="s.id" :value="s.id">{{ s.name }}</option>
       </select>
-      <select v-model="filterAlbum" class="select" aria-label="筛选相册" @change="page = 1; load()">
+      <select v-model="filterAlbum" class="select mobile-filter-field" aria-label="筛选相册" @change="page = 1; load()">
         <option value="">全部相册</option>
         <option value="__none__">未分类</option>
         <option v-for="a in albums" :key="a.id" :value="a.id">{{ a.name }}</option>
       </select>
-      <select v-model="filterFormat" class="select" aria-label="筛选格式" @change="page = 1; load()">
+      <select v-model="filterFormat" class="select mobile-filter-field" aria-label="筛选格式" @change="page = 1; load()">
         <option value="">全部格式</option>
         <option value="jpg">JPG</option>
         <option value="png">PNG</option>
@@ -626,14 +663,14 @@ onUnmounted(() => {
         <option value="webp">WebP</option>
         <option value="avif">AVIF</option>
       </select>
-      <select v-model="sort" class="select" aria-label="排序方式" @change="page = 1; load()">
+      <select v-model="sort" class="select mobile-filter-field" aria-label="排序方式" @change="page = 1; load()">
         <option value="newest">最新上传</option>
         <option value="oldest">最早上传</option>
         <option value="size_desc">文件最大</option>
         <option value="size_asc">文件最小</option>
         <option value="name_asc">文件名 A–Z</option>
       </select>
-      <button v-if="hasFilters" type="button" class="btn btn-ghost btn-sm" @click="resetFilters">
+      <button v-if="hasFilters" type="button" class="btn btn-ghost btn-sm mobile-filter-field" @click="resetFilters">
         重置筛选
       </button>
     </div>

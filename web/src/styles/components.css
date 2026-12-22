@@ -281,13 +281,40 @@
 
 .search-box svg {
   position: absolute;
-  left: 10px;
+  left: 11px;
+  z-index: 2;
   color: var(--muted);
   pointer-events: none;
 }
 
 .search-box .input {
-  padding-left: 32px;
+  padding-left: 34px;
+}
+
+.upload-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mobile-only-toggle {
+  display: none;
+}
+
+.mobile-filter-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .zoom-control {
@@ -2237,22 +2264,34 @@ html[data-surface="glass"] .sidebar {
   .stats-grid .stat-card {
     flex: 0 0 auto;
     min-width: 112px;
-    padding: 10px 12px;
-    gap: 2px;
+    padding: 8px 11px;
+    gap: 1px;
   }
 
   .stats-grid .stat-card span {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .stats-grid .stat-card strong {
-    font-size: 16px;
+    font-size: 15px;
   }
 
-  /* Compact upload zone */
+  .mobile-only-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .mobile-only-toggle.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* Compact mobile-first upload zone (options collapse behind toggle) */
   .upload-panel {
-    padding: 12px 14px;
-    gap: 10px;
+    padding: 10px 12px;
+    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .upload-icon-box {
@@ -2260,23 +2299,46 @@ html[data-surface="glass"] .sidebar {
   }
 
   .upload-body h2 {
-    font-size: 14px;
+    font-size: 13.5px;
+    display: none;
   }
 
   .upload-body p {
-    font-size: 12px;
+    font-size: 11.5px;
+    display: none;
+  }
+
+  .upload-panel.mobile-opts-open .upload-body p {
+    display: block;
+    margin-bottom: 6px;
   }
 
   .upload-options {
+    display: none;
     gap: 8px 10px;
   }
 
-  .upload-panel > .btn-primary {
-    width: 100%;
-    justify-content: center;
+  .upload-panel.mobile-opts-open .upload-options {
+    display: flex;
   }
 
-  /* Tidy filter toolbar on narrow screens */
+  .upload-actions {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .upload-actions .btn-primary {
+    flex: 1;
+    justify-content: center;
+    height: 38px;
+  }
+
+  .upload-actions .mobile-only-toggle {
+    height: 38px;
+    padding: 0 12px;
+  }
+
+  /* Compact single-row search + filter toggle on phones */
   .toolbar {
     gap: 8px;
   }
@@ -2287,17 +2349,36 @@ html[data-surface="glass"] .sidebar {
   }
 
   .search-box {
-    flex: 1 1 100%;
-    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .search-box .input {
     width: 100%;
+    height: 38px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 
-  .toolbar > .toolbar-group:first-child .select {
+  .toolbar > .toolbar-group:first-child .mobile-only-toggle {
+    height: 38px;
+    padding: 0 12px;
+  }
+
+  .toolbar:not(.mobile-filters-open) .mobile-filter-field {
+    display: none;
+  }
+
+  .toolbar.mobile-filters-open .mobile-filter-field.select {
     flex: 1 1 calc(50% - 4px);
     min-width: 0;
+    height: 38px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .toolbar > .toolbar-group:last-child {
+    justify-content: space-between;
   }
 
   .zoom-control {
@@ -2311,17 +2392,18 @@ html[data-surface="glass"] .sidebar {
   }
 
   .card-overlay-top {
-    padding: 6px;
+    padding: 5px;
   }
 
   .overlay-btn {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
+    background: rgba(15, 23, 42, 0.5);
   }
 
   .image-meta-block {
-    padding: 8px 10px;
-    gap: 3px;
+    padding: 7px 9px;
+    gap: 2px;
   }
 
   .image-title {
@@ -2340,7 +2422,7 @@ html[data-surface="glass"] .sidebar {
 
   /* Batch bar & tables */
   .batch-bar {
-    padding: 10px 12px;
+    padding: 8px 12px;
     gap: 8px;
   }
 
@@ -2383,7 +2465,7 @@ html[data-surface="glass"] .sidebar {
 
   .modal {
     max-height: 94dvh;
-    border-radius: 14px;
+    border-radius: 18px;
   }
 
   .modal-head {
@@ -2395,8 +2477,8 @@ html[data-surface="glass"] .sidebar {
   }
 
   .detail-stage {
-    min-height: 230px;
-    max-height: 46dvh;
+    min-height: 220px;
+    max-height: 44dvh;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -2404,11 +2486,16 @@ html[data-surface="glass"] .sidebar {
 
   .detail-stage img,
   .detail-stage video.live-video-layer {
-    max-height: 43dvh;
+    max-height: 40dvh;
+  }
+
+  .lightbox-toolbar {
+    padding: 4px 8px;
+    gap: 2px;
   }
 
   .detail-panel {
-    padding: 14px;
+    padding: 14px 14px calc(26px + env(safe-area-inset-bottom));
     gap: 12px;
   }
 
