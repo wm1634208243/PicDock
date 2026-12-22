@@ -2010,9 +2010,18 @@ html[data-surface="glass"] .sidebar {
  * Mobile Phone Polish (<= 640px)
  * ================================ */
 @media (max-width: 640px) {
+  .main-shell {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   .page {
     padding: 12px;
     gap: 12px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   .page-header {
@@ -2030,6 +2039,8 @@ html[data-surface="glass"] .sidebar {
     overflow-x: auto;
     gap: 8px;
     padding-bottom: 2px;
+    min-width: 0;
+    max-width: 100%;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
   }
@@ -2146,6 +2157,34 @@ html[data-surface="glass"] .sidebar {
   .batch-bar {
     padding: 10px 12px;
     gap: 8px;
+  }
+
+  .batch-bar .toolbar-group {
+    width: 100%;
+    gap: 6px;
+  }
+
+  /* Centered floating skin popover with clean side margins */
+  .skin-popover {
+    position: fixed;
+    top: 60px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+  }
+
+  /* Compact 2-column skin selector in Settings */
+  .skin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .skin-card {
+    padding: 10px;
+    gap: 6px;
   }
 
   .table-wrap {

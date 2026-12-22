@@ -83,6 +83,19 @@ html[data-theme="magazine"]:not([data-skin-custom]):not([data-gallery-override])
   gap: 28px 20px;
 }
 
+@media (max-width: 860px) {
+  html[data-theme="magazine"]:not([data-skin-custom]):not([data-gallery-override]) .image-grid:not([data-custom-size="true"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-theme="magazine"]:not([data-skin-custom]):not([data-gallery-override]) .image-grid:not([data-custom-size="true"]) {
+    gap: 14px 10px;
+  }
+}
+
 html[data-theme="magazine"]:not([data-skin-custom]):not([data-gallery-override]) .image-card {
   border: 0;
   border-radius: 0;
@@ -1190,6 +1203,25 @@ html[data-control-shape="pill"][data-gallery-layout="mosaic"] .image-thumb {
     flex-direction: column;
     align-items: flex-start;
     gap: 2px;
+  }
+}
+
+/* Prevent badge collisions with always-visible actions & overlay captions on touch/mobile */
+@media (hover: none), (max-width: 640px) {
+  html[data-theme="dark"]:not([data-skin-custom]):not([data-gallery-override]) .ext-pill,
+  html[data-theme="photo"]:not([data-skin-custom]):not([data-gallery-override]) .ext-pill,
+  html[data-gallery-layout="hero"] .ext-pill,
+  html[data-gallery-layout="mosaic"] .ext-pill {
+    opacity: 0;
+    pointer-events: none;
+  }
+  html[data-theme="dark"]:not([data-skin-custom]):not([data-gallery-override]) .live-badge,
+  html[data-theme="photo"]:not([data-skin-custom]):not([data-gallery-override]) .live-badge,
+  html[data-gallery-layout="hero"] .live-badge,
+  html[data-gallery-layout="mosaic"] .live-badge {
+    top: 38px;
+    left: 6px;
+    bottom: auto;
   }
 }
 
