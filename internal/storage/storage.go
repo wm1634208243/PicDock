@@ -66,14 +66,17 @@ var objectTransport = func() *http.Transport {
 }()
 
 type Config struct {
-	Endpoint  string `json:"endpoint"`
-	Region    string `json:"region"`
-	Bucket    string `json:"bucket"`
-	AccessKey string `json:"access_key"`
-	SecretKey string `json:"secret_key"`
-	Prefix    string `json:"prefix"`
-	PublicURL string `json:"public_url"`
-	PathStyle bool   `json:"path_style"`
+	Endpoint                string `json:"endpoint"`
+	Region                  string `json:"region"`
+	Bucket                  string `json:"bucket"`
+	AccessKey               string `json:"access_key"`
+	SecretKey               string `json:"secret_key"`
+	Prefix                  string `json:"prefix"`
+	PublicURL               string `json:"public_url"`
+	PathStyle               bool   `json:"path_style"`
+	QuotaEnabled            bool   `json:"quota_enabled,omitempty"`
+	MaxStorageBytes         int64  `json:"max_storage_bytes,omitempty"`
+	MaxMonthlyUploadObjects int64  `json:"max_monthly_upload_objects,omitempty"`
 }
 
 type Backend struct {
@@ -87,6 +90,16 @@ type Backend struct {
 func Validate(kind string, c Config) error {
 	if kind != "local" && kind != "minio" && kind != "s3" && kind != "oss" && !isGitKind(kind) {
 		return errors.New("unsupported storage type")
+	}
+	if c.QuotaEnabled {
+		if c.MaxStorageBytes <= 0 {
+			return errors.New("quota storage limit is required")
+		}
+		if c.MaxMonthlyUploadObjects < 0 {
+			return errors.New("invalid quota upload limit")
+		}
+	} else if c.MaxStorageBytes < 0 || c.MaxMonthlyUploadObjects < 0 {
+		return errors.New("invalid quota limits")
 	}
 	if c.Prefix != "" {
 		for _, segment := range strings.Split(c.Prefix, "/") {
