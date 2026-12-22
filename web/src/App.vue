@@ -182,11 +182,11 @@ function onSkinSaved() {
 function deleteSkin(skin) {
   ask(
     "删除这个自定义皮肤？",
-    `将删除「${skin.name}」，如正在使用将自动切回「杂志」。`,
+    `将删除「${skin.name}」，如正在使用将自动切回「晴岚」。`,
     async () => {
       await api("skins/delete", { id: skin.id });
       if (prefs.theme === skin.id) {
-        setPref("theme", "magazine");
+        setPref("theme", "soft");
       }
       await loadSkins();
       notify("自定义皮肤已删除");

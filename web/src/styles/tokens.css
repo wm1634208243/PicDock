@@ -1,4 +1,3 @@
-:root,
 html[data-theme="magazine"] {
   color-scheme: light;
   --bg: #f6f2e8;
@@ -41,6 +40,7 @@ html[data-theme="magazine"] {
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+:root,
 html[data-theme="soft"] {
   color-scheme: light;
   --bg: #dde8ff;

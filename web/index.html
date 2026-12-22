@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="magazine">
+<html lang="zh-CN" data-theme="soft">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f3efe6" />
+    <meta name="theme-color" content="#dde8ff" />
     <link rel="icon" type="image/svg+xml" href="/admin/favicon.svg" />
     <title>PicDock · 图片管理</title>
     <script>
@@ -12,13 +12,13 @@
           var mode =
             localStorage.getItem("picdock-theme") ||
             localStorage.getItem("picdock-admin-theme") ||
-            "magazine";
+            "soft";
           var allowed = {
-            magazine: "#f3efe6",
-            soft: "#efeaf8",
-            dark: "#0c0c0c",
-            dense: "#f4f6f8",
-            photo: "#101010",
+            magazine: "#f6f2e8",
+            soft: "#dde8ff",
+            dark: "#08090c",
+            dense: "#edf1f5",
+            photo: "#110d0b",
           };
           var resolved = mode;
           if (mode === "system") {

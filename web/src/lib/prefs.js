@@ -520,11 +520,11 @@ export const ALLOWED_SKIN_TOKENS = [
 ];
 
 export const THEME_COLORS = {
-  magazine: "#f3efe6",
-  soft: "#efeaf8",
-  dark: "#0c0c0c",
-  dense: "#f4f6f8",
-  photo: "#101010",
+  magazine: "#f6f2e8",
+  soft: "#dde8ff",
+  dark: "#08090c",
+  dense: "#edf1f5",
+  photo: "#110d0b",
 };
 
 function read(key, fallback) {
@@ -568,7 +568,7 @@ export const customSkins = ref([]);
 function readInitialTheme() {
   const stored = read(THEME_KEY, null) ?? read(LEGACY_THEME_KEY, null);
   if (stored) return stored;
-  return "magazine";
+  return "soft";
 }
 
 export function resolveTheme(mode) {
@@ -828,7 +828,7 @@ export function applyTheme(mode) {
     applyStructureOverrides();
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", THEME_COLORS[resolved] || THEME_COLORS.magazine);
+      meta.setAttribute("content", THEME_COLORS[resolved] || THEME_COLORS.soft);
     }
     return resolved;
   }
@@ -840,9 +840,9 @@ export function applyTheme(mode) {
     return skin.id;
   }
   clearCustomSkinDOM();
-  document.documentElement.setAttribute("data-theme", "magazine");
+  document.documentElement.setAttribute("data-theme", "soft");
   applyStructureOverrides();
-  return "magazine";
+  return "soft";
 }
 
 export function setCustomSkins(list) {
@@ -853,7 +853,7 @@ export function setCustomSkins(list) {
       renderCustomSkin(active);
       write(CUSTOM_CACHE_KEY, JSON.stringify(active));
     } else if (customSkins.value.length >= 0) {
-      setPref("theme", "magazine");
+      setPref("theme", "soft");
     }
   }
 }

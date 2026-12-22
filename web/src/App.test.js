@@ -513,13 +513,13 @@ describe("PicDock admin UI", () => {
     await wrapper.get("button[aria-label='皮肤与外观设置']").trigger("click");
     const popover = wrapper.get("[aria-label='皮肤与外观']");
 
-    // Toggle sidebar <-> topbar directly on built-in magazine (default topbar)
-    expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
-    await popover.findAll("[aria-label='快捷导航布局'] button")[0].trigger("click");
+    // Toggle sidebar <-> topbar directly on built-in soft (default sidebar)
     expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
-    expect(document.documentElement.getAttribute("data-nav-override")).toBe("true");
     await popover.findAll("[aria-label='快捷导航布局'] button")[1].trigger("click");
     expect(document.documentElement.getAttribute("data-layout")).toBe("topbar");
+    expect(document.documentElement.getAttribute("data-nav-override")).toBe("true");
+    await popover.findAll("[aria-label='快捷导航布局'] button")[0].trigger("click");
+    expect(document.documentElement.getAttribute("data-layout")).toBe("sidebar");
     expect(document.documentElement.getAttribute("data-nav-override")).toBeNull();
 
     // Apply overrides on built-in skin (magazine)
