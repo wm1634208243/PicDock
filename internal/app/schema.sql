@@ -145,3 +145,11 @@ CREATE TABLE IF NOT EXISTS storage_quota_usage (
 INSERT INTO schema_migrations(version) VALUES (11) ON CONFLICT DO NOTHING;
 ALTER TABLE storages ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 100;
 INSERT INTO schema_migrations(version) VALUES (12) ON CONFLICT DO NOTHING;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = 13) THEN
+    ALTER TABLE storages ALTER COLUMN priority SET DEFAULT 1;
+    UPDATE storages SET priority = 1 WHERE priority = 100;
+    INSERT INTO schema_migrations(version) VALUES (13) ON CONFLICT DO NOTHING;
+  END IF;
+END $$;

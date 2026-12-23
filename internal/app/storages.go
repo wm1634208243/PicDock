@@ -141,7 +141,7 @@ func (s *Server) createStorage(w http.ResponseWriter, r *http.Request) error {
 	if !validName(req.Name) {
 		return problem(400, "invalid_name", "存储名称长度需为 1–120 字节")
 	}
-	priority, err := normalizeStoragePriority(req.Priority, 100)
+	priority, err := normalizeStoragePriority(req.Priority, 1)
 	if err != nil {
 		return err
 	}
@@ -244,7 +244,7 @@ func (s *Server) updateStoragePriority(w http.ResponseWriter, r *http.Request) e
 	if req.Priority == nil {
 		return problem(400, "invalid_priority", "请输入 0–9999 之间的整数优先级")
 	}
-	priority, err := normalizeStoragePriority(req.Priority, 100)
+	priority, err := normalizeStoragePriority(req.Priority, 1)
 	if err != nil {
 		return err
 	}

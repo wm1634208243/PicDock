@@ -41,7 +41,7 @@ const updatingPriorityId = ref("");
 const form = reactive({
   name: "",
   kind: "minio",
-  priority: 100,
+  priority: 1,
   config: {
     endpoint: "",
     region: "",
@@ -137,7 +137,7 @@ const migrateTargets = computed(() =>
 function resetForm() {
   form.name = "";
   form.kind = "minio";
-  form.priority = 100;
+  form.priority = 1;
   Object.assign(form.config, {
     endpoint: "",
     region: "",
@@ -165,7 +165,7 @@ function openEdit(storage) {
   editing.value = storage;
   form.name = storage.name;
   form.kind = storage.kind;
-  form.priority = Number.isFinite(Number(storage.priority)) ? Number(storage.priority) : 100;
+  form.priority = Number.isFinite(Number(storage.priority)) ? Number(storage.priority) : 1;
   Object.assign(form.config, {
     endpoint: storage.config?.endpoint || "",
     region: storage.config?.region || "",
@@ -205,7 +205,7 @@ async function toggleQuotaFailover(enabled) {
 }
 
 async function updatePriority(storage, rawValue) {
-  const current = Number.isFinite(Number(storage.priority)) ? Number(storage.priority) : 100;
+  const current = Number.isFinite(Number(storage.priority)) ? Number(storage.priority) : 1;
   const parsed = Number(rawValue);
   if (!Number.isFinite(parsed)) {
     return;
@@ -402,9 +402,9 @@ async function runMigrate() {
                 <button
                   type="button"
                   class="priority-step-btn"
-                  :disabled="updatingPriorityId === s.id || (s.priority ?? 100) <= 0"
+                  :disabled="updatingPriorityId === s.id || (s.priority ?? 1) <= 0"
                   :aria-label="'降低 ' + s.name + ' 优先级数值'"
-                  @click="updatePriority(s, (s.priority ?? 100) - 1)"
+                  @click="updatePriority(s, (s.priority ?? 1) - 1)"
                 >
                   <Minus :size="11" />
                 </button>
@@ -414,7 +414,7 @@ async function runMigrate() {
                   min="0"
                   max="9999"
                   step="1"
-                  :value="s.priority ?? 100"
+                  :value="s.priority ?? 1"
                   :disabled="updatingPriorityId === s.id"
                   :aria-label="s.name + ' 优先级'"
                   @change="updatePriority(s, $event.target.value)"
@@ -423,9 +423,9 @@ async function runMigrate() {
                 <button
                   type="button"
                   class="priority-step-btn"
-                  :disabled="updatingPriorityId === s.id || (s.priority ?? 100) >= 9999"
+                  :disabled="updatingPriorityId === s.id || (s.priority ?? 1) >= 9999"
                   :aria-label="'提高 ' + s.name + ' 优先级数值'"
-                  @click="updatePriority(s, (s.priority ?? 100) + 1)"
+                  @click="updatePriority(s, (s.priority ?? 1) + 1)"
                 >
                   <Plus :size="11" />
                 </button>
@@ -566,7 +566,7 @@ async function runMigrate() {
               min="0"
               max="9999"
               step="1"
-              placeholder="100"
+              placeholder="1"
             />
             <span class="field-help">开启「超额自动顺延」后，主存储满额将按优先级从小到大依次写入备用存储（如主用填 1、备用填 2）。</span>
           </label>

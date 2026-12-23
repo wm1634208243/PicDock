@@ -968,7 +968,7 @@ describe("PicDock admin UI", () => {
     await flushPromises();
     await wrapper.get("input[aria-label='Local 优先级']").setValue("25");
     await flushPromises();
-    expect(priorityUpdates.map((p) => p.priority)).toEqual([99, 101, 25]);
+    expect(priorityUpdates.map((p) => p.priority)).toEqual([0, 2, 25]);
 
     const failoverCheck = wrapper
       .findAll("label.inline-check")
@@ -982,7 +982,7 @@ describe("PicDock admin UI", () => {
     const modal = wrapper.get("[aria-label='添加存储']");
     await modal.get("input[placeholder='例如：博客图片']").setValue("R2 Backup");
     await modal.get("select").setValue("local");
-    await modal.get("input[placeholder='100']").setValue("2");
+    await modal.get("input[placeholder='1']").setValue("2");
     await modal.get("form").trigger("submit");
     await flushPromises();
 
