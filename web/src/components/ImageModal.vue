@@ -78,8 +78,10 @@ const stageBg = ref("checker"); // "checker" | "light" | "dark"
 const panelHidden = ref(false);
 const isFullscreen = ref(false);
 const dragging = ref(false);
+const wheeling = ref(false);
 
 let longPressTimer = null;
+let wheelTimer = null;
 let dragPointerId = null;
 let dragStartX = 0;
 let dragStartY = 0;
@@ -105,7 +107,16 @@ function clearLongPress() {
   }
 }
 
+function clearWheelTimer() {
+  if (wheelTimer) {
+    clearTimeout(wheelTimer);
+    wheelTimer = null;
+  }
+}
+
 function resetView() {
+  clearWheelTimer();
+  wheeling.value = false;
   scale.value = 1;
   panX.value = 0;
   panY.value = 0;
@@ -174,7 +185,7 @@ const stageBgLabel = computed(() => {
 });
 
 function clampScale(next) {
-  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(next.toFixed(3))));
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(next.toFixed(4))));
 }
 
 function zoomBy(factor, clientX, clientY) {
@@ -276,7 +287,23 @@ function onFullscreenChange() {
 
 function onStageWheel(event) {
   if (imgError.value || livePlaying.value) return;
-  const factor = event.deltaY < 0 ? 1.18 : 1 / 1.18;
+  let dy = event.deltaY;
+  if (event.deltaMode === 1) dy *= 32; // DOM_DELTA_LINE
+  else if (event.deltaMode === 2) dy *= 120; // DOM_DELTA_PAGE
+  if (!dy) return;
+
+  // Trackpad pinch emits ctrlKey=true wheel events with small deltas.
+  const sensitivity = event.ctrlKey ? 0.006 : 0.001;
+  const clamped = Math.max(-120, Math.min(120, dy));
+  const factor = Math.exp(-clamped * sensitivity);
+
+  wheeling.value = true;
+  clearWheelTimer();
+  wheelTimer = setTimeout(() => {
+    wheelTimer = null;
+    wheeling.value = false;
+  }, 120);
+
   zoomBy(factor, event.clientX, event.clientY);
 }
 
@@ -546,6 +573,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearLongPress();
+  clearWheelTimer();
   window.removeEventListener("keydown", onKeydown);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   if (typeof document !== "undefined" && document.fullscreenElement === modalRef.value) {
@@ -777,7 +805,7 @@ async function saveMetadata() {
           <div
             v-else
             class="stage-media-wrap"
-            :class="{ 'is-dragging': dragging }"
+            :class="{ 'is-dragging': dragging || wheeling }"
             :style="mediaTransformStyle"
           >
             <img

@@ -230,6 +230,17 @@ describe("PicDock admin UI", () => {
     expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
     expect(modal.get(".stage-media-wrap").attributes("style")).toContain("transform: none");
 
+    // Delta-proportional wheel zoom sensitivity
+    const stageEl = modal.get(".detail-stage");
+    await stageEl.trigger("wheel", { deltaY: -10, deltaMode: 0 });
+    expect(modal.get("button[aria-label='重置视图']").text()).toBe("101%");
+    await stageEl.trigger("wheel", { deltaY: 10, deltaMode: 0 });
+    expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
+    await stageEl.trigger("wheel", { deltaY: -100, deltaMode: 0 });
+    expect(modal.get("button[aria-label='重置视图']").text()).toBe("111%");
+    await modal.get("button[aria-label='重置视图']").trigger("click");
+    expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
+
     // Background switcher cycles checker -> light -> dark
     const stage = modal.get(".detail-stage");
     expect(stage.classes()).toContain("checkerboard");
