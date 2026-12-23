@@ -336,7 +336,7 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 	}
 
 	id := uuid.NewString()
-	datePrefix := time.Now().UTC().Format("2006/01/02/")
+	datePrefix := time.Now().UTC().Format("2006/0102/")
 	key := datePrefix + id + "." + ext
 	var liveKey string
 	if liveReader != nil && liveSize > 0 {
