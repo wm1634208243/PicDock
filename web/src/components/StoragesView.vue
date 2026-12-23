@@ -6,6 +6,7 @@ import {
   GitBranch,
   HardDrive,
   LoaderCircle,
+  Minus,
   Pencil,
   Plus,
   Server,
@@ -35,6 +36,7 @@ const busy = ref(false);
 const testingConfig = ref(false);
 const testingId = ref("");
 const savingFailover = ref(false);
+const updatingPriorityId = ref("");
 
 const form = reactive({
   name: "",
@@ -199,6 +201,28 @@ async function toggleQuotaFailover(enabled) {
     emit("notify", error.message, true);
   } finally {
     savingFailover.value = false;
+  }
+}
+
+async function updatePriority(storage, rawValue) {
+  const current = Number.isFinite(Number(storage.priority)) ? Number(storage.priority) : 100;
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed)) {
+    return;
+  }
+  const next = Math.max(0, Math.min(9999, Math.floor(parsed)));
+  if (next === current) {
+    return;
+  }
+  updatingPriorityId.value = storage.id;
+  try {
+    await api("storages/priority", { id: storage.id, priority: next });
+    emit("notify", `已将「${storage.name}」优先级设为 ${next}`);
+    emit("refresh");
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    updatingPriorityId.value = "";
   }
 }
 
@@ -371,7 +395,42 @@ async function runMigrate() {
           </div>
           <div style="min-width: 0">
             <h3 class="text-truncate">{{ s.name }}</h3>
-            <small class="muted">{{ KIND_LABELS[s.kind] || s.kind }} · 优先级 {{ s.priority ?? 100 }}</small>
+            <div class="storage-card-meta">
+              <small class="muted">{{ KIND_LABELS[s.kind] || s.kind }}</small>
+              <span class="priority-stepper" :class="{ busy: updatingPriorityId === s.id }" title="顺延优先级（数字越小越优先，0–9999）">
+                <span class="priority-stepper-label">优先级</span>
+                <button
+                  type="button"
+                  class="priority-step-btn"
+                  :disabled="updatingPriorityId === s.id || (s.priority ?? 100) <= 0"
+                  :aria-label="'降低 ' + s.name + ' 优先级数值'"
+                  @click="updatePriority(s, (s.priority ?? 100) - 1)"
+                >
+                  <Minus :size="11" />
+                </button>
+                <input
+                  type="number"
+                  class="priority-step-input"
+                  min="0"
+                  max="9999"
+                  step="1"
+                  :value="s.priority ?? 100"
+                  :disabled="updatingPriorityId === s.id"
+                  :aria-label="s.name + ' 优先级'"
+                  @change="updatePriority(s, $event.target.value)"
+                  @keydown.enter.prevent="$event.target.blur()"
+                />
+                <button
+                  type="button"
+                  class="priority-step-btn"
+                  :disabled="updatingPriorityId === s.id || (s.priority ?? 100) >= 9999"
+                  :aria-label="'提高 ' + s.name + ' 优先级数值'"
+                  @click="updatePriority(s, (s.priority ?? 100) + 1)"
+                >
+                  <Plus :size="11" />
+                </button>
+              </span>
+            </div>
           </div>
         </div>
         <span v-if="s.is_default" class="badge badge-ok">

@@ -240,6 +240,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/storages/list", s.wrap(s.admin(s.listStorages)))
 	mux.HandleFunc("POST /api/storages/create", s.wrap(s.admin(s.createStorage)))
 	mux.HandleFunc("POST /api/storages/update", s.wrap(s.admin(s.updateStorage)))
+	mux.HandleFunc("POST /api/storages/priority", s.wrap(s.admin(s.updateStoragePriority)))
 	mux.HandleFunc("POST /api/storages/default", s.wrap(s.admin(s.defaultStorage)))
 	mux.HandleFunc("POST /api/storages/delete", s.wrap(s.admin(s.deleteStorage)))
 	mux.HandleFunc("POST /api/storages/test", s.wrap(s.admin(s.testStorage)))

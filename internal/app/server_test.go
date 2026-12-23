@@ -873,4 +873,14 @@ func TestStorageQuotaFailoverUsesPriorityOrder(t *testing.T) {
 	if second["failover"] != true {
 		t.Fatalf("expected failover=true, got %v", second["failover"])
 	}
+
+	// Quick inline priority update should reorder failover without sending full config.
+	requestJSON(t, client, server.URL, "storages/priority", map[string]any{
+		"id":       backupLowID,
+		"priority": 1,
+	}, cookie, 200)
+	third := uploadTest(t, server, cookie, "", primaryID, data, 201)["data"].(map[string]any)
+	if third["storage_id"].(string) != backupLowID {
+		t.Fatalf("after priority update failover storage_id=%v want=%s", third["storage_id"], backupLowID)
+	}
 }

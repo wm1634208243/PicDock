@@ -230,6 +230,34 @@ func (s *Server) updateStorage(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]bool{"updated": true})
 }
 
+func (s *Server) updateStoragePriority(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		ID       string `json:"id"`
+		Priority *int   `json:"priority"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := parseID(req.ID); err != nil {
+		return err
+	}
+	if req.Priority == nil {
+		return problem(400, "invalid_priority", "请输入 0–9999 之间的整数优先级")
+	}
+	priority, err := normalizeStoragePriority(req.Priority, 100)
+	if err != nil {
+		return err
+	}
+	tag, err := s.db.Exec(r.Context(), "UPDATE storages SET priority=$1 WHERE id=$2", priority, req.ID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return problem(404, "storage_not_found", "存储空间不存在")
+	}
+	return respond(w, 200, map[string]any{"updated": true, "priority": priority})
+}
+
 func (s *Server) defaultStorage(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		ID string `json:"id"`

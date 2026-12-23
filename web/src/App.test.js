@@ -931,6 +931,7 @@ describe("PicDock admin UI", () => {
   test("toggles storage quota failover and submits storage priority", async () => {
     let failoverSaved = null;
     let createdPayload = null;
+    const priorityUpdates = [];
     mockApi(
       signedInHandlers({
         settings: (body) => {
@@ -949,12 +950,25 @@ describe("PicDock admin UI", () => {
           createdPayload = body;
           return success({ id: "22222222-2222-4222-8222-222222222222" }, 201);
         },
+        "storages/priority": (body) => {
+          priorityUpdates.push(body);
+          return success({ updated: true, priority: body.priority });
+        },
       }),
     );
 
     const wrapper = await mountApp();
     await navButton(wrapper, "存储空间").trigger("click");
     await flushPromises();
+
+    // Inline stepper on the storage card: - / + / direct input
+    await wrapper.get("button[aria-label='降低 Local 优先级数值']").trigger("click");
+    await flushPromises();
+    await wrapper.get("button[aria-label='提高 Local 优先级数值']").trigger("click");
+    await flushPromises();
+    await wrapper.get("input[aria-label='Local 优先级']").setValue("25");
+    await flushPromises();
+    expect(priorityUpdates.map((p) => p.priority)).toEqual([99, 101, 25]);
 
     const failoverCheck = wrapper
       .findAll("label.inline-check")
