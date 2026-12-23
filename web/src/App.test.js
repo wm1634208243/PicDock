@@ -733,6 +733,14 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain("img-branch");
     expect(wrapper.text()).toContain("2.15 GB / 9.00 GB");
 
+    const cards = wrapper.findAll("article.storage-card");
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.findAll(".storage-kv > div")).toHaveLength(3);
+    }
+    expect(cards[0].find(".storage-default-btn").exists()).toBe(false);
+    expect(cards[1].get(".storage-default-btn").text()).toBe("设为默认");
+
     const compactBtns = wrapper.findAll("button").filter((b) => b.text().includes("压缩历史"));
     expect(compactBtns).toHaveLength(1);
     await compactBtns[0].trigger("click");

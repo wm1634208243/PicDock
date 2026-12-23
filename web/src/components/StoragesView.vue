@@ -25,7 +25,7 @@ const emit = defineEmits(["refresh", "settings-updated", "ask", "notify"]);
 const KIND_LABELS = {
   local: "本地磁盘",
   minio: "MinIO",
-  s3: "Amazon S3 / S3 兼容",
+  s3: "S3 兼容",
   oss: "阿里云 OSS",
   github: "GitHub 仓库",
   gitee: "Gitee 仓库",
@@ -380,6 +380,32 @@ async function runMigrate() {
     migrating.value = false;
   }
 }
+
+function storageLocationText(storage) {
+  if (storage.kind === "local") {
+    return `./data/uploads/${storage.id.slice(0, 8)}…`;
+  }
+  const bucket = storage.config?.bucket || "";
+  const prefix = storage.config?.prefix ? `/${storage.config.prefix}` : "";
+  if (storage.kind === "github" || storage.kind === "gitee") {
+    return `${bucket}@${storage.config?.region || "main"}${prefix}`;
+  }
+  return `${bucket}${prefix}`;
+}
+
+function storageLocationTitle(storage) {
+  const base =
+    storage.kind === "local"
+      ? `./data/uploads/${storage.id}`
+      : storageLocationText(storage);
+  return storage.config?.endpoint ? `${base} · ${storage.config.endpoint}` : base;
+}
+
+function storageAccessText(storage) {
+  if (storage.kind === "local") return "服务端本地直出";
+  if (storage.config?.public_url) return `重定向 · ${storage.config.public_url}`;
+  return "服务端代理读取（私有）";
+}
 </script>
 
 <template>
@@ -411,66 +437,94 @@ async function runMigrate() {
   <div class="card-grid">
     <article v-for="s in storages" :key="s.id" class="card storage-card">
       <div class="storage-card-head">
-        <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
-          <div class="storage-icon">
-            <HardDrive v-if="s.kind === 'local'" :size="18" />
-            <GitBranch v-else-if="s.kind === 'github' || s.kind === 'gitee'" :size="18" />
-            <Server v-else :size="18" />
+        <div class="storage-icon">
+          <HardDrive v-if="s.kind === 'local'" :size="18" />
+          <GitBranch v-else-if="s.kind === 'github' || s.kind === 'gitee'" :size="18" />
+          <Server v-else :size="18" />
+        </div>
+        <div class="storage-card-head-body">
+          <div class="storage-card-title-row">
+            <h3 class="text-truncate" :title="s.name">{{ s.name }}</h3>
+            <span v-if="s.is_default" class="badge badge-ok">
+              <span class="status-dot"></span>默认
+            </span>
+            <button v-else type="button" class="storage-default-btn" @click="setDefault(s)">
+              设为默认
+            </button>
           </div>
-          <div style="min-width: 0">
-            <h3 class="text-truncate">{{ s.name }}</h3>
-            <div class="storage-card-meta">
-              <small class="muted">{{ KIND_LABELS[s.kind] || s.kind }}</small>
-              <span class="priority-stepper" :class="{ busy: updatingPriorityId === s.id }" title="顺延优先级（数字越小越优先，0–9999）">
-                <span class="priority-stepper-label">优先级</span>
-                <button
-                  type="button"
-                  class="priority-step-btn"
-                  :disabled="updatingPriorityId === s.id || (s.priority ?? 1) <= 0"
-                  :aria-label="'降低 ' + s.name + ' 优先级数值'"
-                  @click="updatePriority(s, (s.priority ?? 1) - 1)"
-                >
-                  <Minus :size="11" />
-                </button>
-                <input
-                  type="number"
-                  class="priority-step-input"
-                  min="0"
-                  max="9999"
-                  step="1"
-                  :value="s.priority ?? 1"
-                  :disabled="updatingPriorityId === s.id"
-                  :aria-label="s.name + ' 优先级'"
-                  @change="updatePriority(s, $event.target.value)"
-                  @keydown.enter.prevent="$event.target.blur()"
-                />
-                <button
-                  type="button"
-                  class="priority-step-btn"
-                  :disabled="updatingPriorityId === s.id || (s.priority ?? 1) >= 9999"
-                  :aria-label="'提高 ' + s.name + ' 优先级数值'"
-                  @click="updatePriority(s, (s.priority ?? 1) + 1)"
-                >
-                  <Plus :size="11" />
-                </button>
-              </span>
-            </div>
+          <div class="storage-card-meta">
+            <small class="muted text-truncate">{{ KIND_LABELS[s.kind] || s.kind }}</small>
+            <span class="priority-stepper" :class="{ busy: updatingPriorityId === s.id }" title="顺延优先级（数字越小越优先，0–9999）">
+              <span class="priority-stepper-label">优先级</span>
+              <button
+                type="button"
+                class="priority-step-btn"
+                :disabled="updatingPriorityId === s.id || (s.priority ?? 1) <= 0"
+                :aria-label="'降低 ' + s.name + ' 优先级数值'"
+                @click="updatePriority(s, (s.priority ?? 1) - 1)"
+              >
+                <Minus :size="11" />
+              </button>
+              <input
+                type="number"
+                class="priority-step-input"
+                min="0"
+                max="9999"
+                step="1"
+                :value="s.priority ?? 1"
+                :disabled="updatingPriorityId === s.id"
+                :aria-label="s.name + ' 优先级'"
+                @change="updatePriority(s, $event.target.value)"
+                @keydown.enter.prevent="$event.target.blur()"
+              />
+              <button
+                type="button"
+                class="priority-step-btn"
+                :disabled="updatingPriorityId === s.id || (s.priority ?? 1) >= 9999"
+                :aria-label="'提高 ' + s.name + ' 优先级数值'"
+                @click="updatePriority(s, (s.priority ?? 1) + 1)"
+              >
+                <Plus :size="11" />
+              </button>
+            </span>
           </div>
         </div>
-        <span v-if="s.is_default" class="badge badge-ok">
-          <span class="status-dot"></span>默认
-        </span>
       </div>
 
-      <dl class="kv-list">
+      <div class="storage-stats">
+        <div class="storage-stat">
+          <div class="storage-stat-head">
+            <span>活跃图片</span>
+            <span v-if="s.trash_count" class="storage-stat-hint">回收站 {{ s.trash_count }}</span>
+          </div>
+          <strong class="storage-stat-value text-truncate" :title="`${s.image_count} 张（${formatBytes(s.total_bytes || 0)}）`">
+            {{ s.image_count }} 张 · {{ formatBytes(s.total_bytes || 0) }}
+          </strong>
+        </div>
+        <div class="storage-stat">
+          <div class="storage-stat-head">
+            <span>额度保护</span>
+            <span v-if="s.config?.quota_enabled" class="storage-stat-hint">本月 {{ s.quota_monthly_objects || 0 }}</span>
+          </div>
+          <strong
+            v-if="s.config?.quota_enabled"
+            class="storage-stat-value text-truncate"
+            :title="`${formatBytes(s.quota_stored_bytes || 0)} / ${formatBytes(s.config.max_storage_bytes)} · 本月 ${s.quota_monthly_objects || 0}`"
+          >
+            {{ formatBytes(s.quota_stored_bytes || 0) }} / {{ formatBytes(s.config.max_storage_bytes) }}
+          </strong>
+          <span v-else class="storage-stat-value is-muted">未开启</span>
+        </div>
+      </div>
+
+      <dl class="kv-list storage-kv">
         <div>
           <dt>Storage ID</dt>
           <dd class="mono">
-            <span class="text-truncate" style="max-width: 150px" :title="s.id">{{ s.id }}</span>
+            <span class="kv-text" :title="s.id">{{ s.id }}</span>
             <button
               type="button"
-              class="btn-icon"
-              style="width: 24px; height: 24px"
+              class="btn-icon kv-copy-btn"
               :aria-label="'复制 ' + s.name + ' 的 Storage ID'"
               @click="copyId(s.id)"
             >
@@ -479,48 +533,20 @@ async function runMigrate() {
           </dd>
         </div>
         <div>
-          <dt>活跃图片</dt>
-          <dd>{{ s.image_count }} 张（{{ formatBytes(s.total_bytes || 0) }}）</dd>
-        </div>
-        <div v-if="s.trash_count">
-          <dt>回收站</dt>
-          <dd>{{ s.trash_count }} 张（{{ formatBytes(s.trash_bytes || 0) }}）</dd>
-        </div>
-        <div>
           <dt>{{ s.kind === "local" ? "目录" : (s.kind === "github" || s.kind === "gitee" ? "仓库" : "Bucket") }}</dt>
           <dd class="mono">
-            {{ s.kind === "local" ? "./data/uploads/" + s.id.slice(0, 8) + "…" : s.config?.bucket }}
+            <span class="kv-text" :title="storageLocationTitle(s)">{{ storageLocationText(s) }}</span>
           </dd>
         </div>
-        <div v-if="(s.kind === 'github' || s.kind === 'gitee')">
-          <dt>分支</dt>
-          <dd class="mono">{{ s.config?.region || "main" }}</dd>
-        </div>
-        <div v-if="s.config?.prefix">
-          <dt>路径前缀</dt>
-          <dd class="mono">{{ s.config.prefix }}</dd>
-        </div>
-        <div v-if="s.config?.endpoint">
-          <dt>Endpoint</dt>
-          <dd class="mono text-truncate" :title="s.config.endpoint">{{ s.config.endpoint }}</dd>
-        </div>
-        <div v-if="s.config?.quota_enabled">
-          <dt>额度保护</dt>
-          <dd>
-            {{ formatBytes(s.quota_stored_bytes || 0) }} / {{ formatBytes(s.config.max_storage_bytes) }}
-            <span class="muted">· 本月 {{ s.quota_monthly_objects || 0 }}</span>
-          </dd>
-        </div>
-        <div v-if="s.kind !== 'local'">
+        <div>
           <dt>访问模式</dt>
-          <dd v-if="s.config?.public_url" class="text-truncate" :title="s.config.public_url">
-            重定向 · {{ s.config.public_url }}
+          <dd>
+            <span class="kv-text" :title="storageAccessText(s)">{{ storageAccessText(s) }}</span>
           </dd>
-          <dd v-else>服务端代理读取（私有）</dd>
         </div>
       </dl>
 
-      <div class="card-footer-actions">
+      <div class="card-footer-actions storage-card-actions">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="testingId === s.id" @click="testSaved(s)">
           <LoaderCircle v-if="testingId === s.id" :size="13" class="spin" />
           {{ testingId === s.id ? "测试中…" : "测试" }}
@@ -547,9 +573,6 @@ async function runMigrate() {
           @click="openMigrate(s)"
         >
           <ArrowRightLeft :size="13" />迁移
-        </button>
-        <button v-if="!s.is_default" type="button" class="btn btn-ghost btn-sm" @click="setDefault(s)">
-          设为默认
         </button>
         <button
           v-if="!s.is_default"
