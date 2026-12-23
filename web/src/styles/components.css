@@ -872,6 +872,14 @@
   max-width: 960px;
 }
 
+.modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .modal-head {
   padding: 16px 20px;
   border-bottom: 1px solid var(--border);
@@ -879,6 +887,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .modal-head h2 {
@@ -891,6 +900,8 @@
 
 .modal-body {
   padding: 20px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -905,6 +916,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .form-grid-2 {

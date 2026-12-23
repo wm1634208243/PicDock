@@ -634,39 +634,39 @@ async function runMigrate() {
           <p v-else class="field-help">
             本地磁盘文件保存在挂载目录 <code>./data/uploads/&lt;storage-id&gt;/</code> 下，按实例隔离。
           </p>
-        </div>
 
-        <div class="field">
-          <label class="inline-check">
-            <input v-model="form.config.quota_enabled" type="checkbox" />
-            <span>开启额度保护（推荐用于 Cloudflare R2）</span>
-          </label>
-          <div v-if="form.config.quota_enabled" class="form-grid-2">
-            <label class="field">
-              <span class="field-label">存储总量上限（GB）</span>
-              <input
-                v-model.number="quotaStorageGB"
-                class="input"
-                type="number"
-                min="0.01"
-                step="any"
-                required
-              />
+          <div class="field">
+            <label class="inline-check">
+              <input v-model="form.config.quota_enabled" type="checkbox" />
+              <span>开启额度保护（推荐用于 Cloudflare R2）</span>
             </label>
-            <label class="field">
-              <span class="field-label">本月上传对象上限</span>
-              <input
-                v-model.number="quotaMonthlyUploadObjects"
-                class="input"
-                type="number"
-                min="0"
-                step="1"
-              />
-            </label>
+            <div v-if="form.config.quota_enabled" class="form-grid-2">
+              <label class="field">
+                <span class="field-label">存储总量上限（GB）</span>
+                <input
+                  v-model.number="quotaStorageGB"
+                  class="input"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">本月上传对象上限</span>
+                <input
+                  v-model.number="quotaMonthlyUploadObjects"
+                  class="input"
+                  type="number"
+                  min="0"
+                  step="1"
+                />
+              </label>
+            </div>
+            <span class="field-help">
+              达到上限后 PicDock 会停止新上传和迁移。用量按 PicDock 记录在自然月内统计；不能覆盖在对象存储控制台手动上传的文件或外部直链读取请求。建议保留 10% 免费额度作为安全余量。
+            </span>
           </div>
-          <span class="field-help">
-            达到上限后 PicDock 会停止新上传和迁移。用量按 PicDock 记录在自然月内统计；不能覆盖在对象存储控制台手动上传的文件或外部直链读取请求。建议保留 10% 免费额度作为安全余量。
-          </span>
         </div>
 
         <div class="modal-foot">
