@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/wm1634208243/PicDock/internal/storage"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -325,10 +326,15 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 	}
 	tags := normalizeTags(r.MultipartForm.Value["tags"])
 
-	record, b, err := s.storageAndBackend(r.Context(), storageID)
-	if err != nil {
-		return err
+	candidates := []string{storageID}
+	if settings.StorageQuotaFailover {
+		fallbacks, fbErr := s.fallbackStorageIDs(r.Context(), storageID)
+		if fbErr != nil {
+			return fbErr
+		}
+		candidates = append(candidates, fallbacks...)
 	}
+
 	id := uuid.NewString()
 	datePrefix := time.Now().UTC().Format("2006/01/02/")
 	key := datePrefix + id + "." + ext
@@ -344,24 +350,56 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 	if liveKey != "" {
 		incomingObjects = 2
 	}
-	reservation, err := s.db.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer reservation.Rollback(r.Context())
-	if err = s.enforceStorageQuotaTx(r.Context(), reservation, record.Config, storageID, uploadSize+liveSize, incomingObjects); err != nil {
-		if errors.Is(err, errQuotaExceeded) {
-			return problem(413, "storage_quota_exceeded", "已达到存储额度保护上限，本次上传已停止。")
+
+	var (
+		chosenStorageID string
+		chosenRecord    storageRecord
+		b               *storage.Backend
+	)
+	for idx, candID := range candidates {
+		candRecord, candBackend, candErr := s.storageAndBackend(r.Context(), candID)
+		if candErr != nil {
+			if idx == 0 {
+				return candErr
+			}
+			slog.Warn("fallback storage unavailable, skipping", "storage_id", candID, "error", candErr)
+			continue
 		}
-		return err
+		reservation, txErr := s.db.Begin(r.Context())
+		if txErr != nil {
+			return txErr
+		}
+		quotaErr := s.enforceStorageQuotaTx(r.Context(), reservation, candRecord.Config, candID, uploadSize+liveSize, incomingObjects)
+		if quotaErr != nil {
+			_ = reservation.Rollback(r.Context())
+			if errors.Is(quotaErr, errQuotaExceeded) {
+				if idx < len(candidates)-1 {
+					slog.Info("storage quota exceeded, trying fallback storage", "storage_id", candID)
+				}
+				continue
+			}
+			return quotaErr
+		}
+		_, insertErr := reservation.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,live_video_key,live_video_mime,live_video_size,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending')`, id, candID, albumID, key, filename, alt, tags, mime, ext, uploadSize, cfg.Width, cfg.Height, sum, liveKey, liveMime, liveSize)
+		if insertErr != nil {
+			_ = reservation.Rollback(r.Context())
+			return insertErr
+		}
+		if commitErr := reservation.Commit(r.Context()); commitErr != nil {
+			return commitErr
+		}
+		chosenStorageID = candID
+		chosenRecord = candRecord
+		b = candBackend
+		break
 	}
-	_, err = reservation.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,live_video_key,live_video_mime,live_video_size,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending')`, id, storageID, albumID, key, filename, alt, tags, mime, ext, uploadSize, cfg.Width, cfg.Height, sum, liveKey, liveMime, liveSize)
-	if err != nil {
-		return err
+	if chosenStorageID == "" {
+		if settings.StorageQuotaFailover && len(candidates) > 1 {
+			return problem(413, "storage_quota_exceeded", "所有可用存储均已达到额度保护上限，本次上传已停止。")
+		}
+		return problem(413, "storage_quota_exceeded", "已达到存储额度保护上限，本次上传已停止。")
 	}
-	if err = reservation.Commit(r.Context()); err != nil {
-		return err
-	}
+
 	// Keep the pending record until a successful write and database transition.
 	if err = b.Put(r.Context(), key, uploadReader, uploadSize, mime); err != nil {
 		slog.Error("object upload failed", "image_id", id, "error", err)
@@ -398,7 +436,12 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 		"size":          uploadSize,
 		"width":         cfg.Width,
 		"height":        cfg.Height,
-		"storage_id":    storageID,
+		"storage_id":    chosenStorageID,
+		"storage_name":  chosenRecord.Name,
+	}
+	if chosenStorageID != storageID {
+		payload["failover"] = true
+		payload["original_storage_id"] = storageID
 	}
 	if liveKey != "" {
 		payload["is_live"] = true

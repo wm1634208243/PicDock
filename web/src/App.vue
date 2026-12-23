@@ -690,7 +690,9 @@ onUnmounted(() => {
         <StoragesView
           v-else-if="section === 'storages'"
           :storages="storages"
+          :settings="serverSettings"
           @refresh="loadMeta"
+          @settings-updated="serverSettings = $event"
           @ask="ask"
           @notify="notify"
         />

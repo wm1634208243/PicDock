@@ -732,14 +732,14 @@ describe("PicDock admin UI", () => {
 
     const inputs = modal.findAll("input");
     await inputs[0].setValue("Gitee 图床");
-    await inputs[1].setValue("bob/pics");
-    await inputs[2].setValue("master");
-    await inputs[3].setValue("images");
-    await inputs[4].setValue("gitee-secret-token");
+    await inputs[2].setValue("bob/pics");
+    await inputs[3].setValue("master");
+    await inputs[4].setValue("images");
+    await inputs[5].setValue("gitee-secret-token");
     await modal.findAll('input[type="checkbox"]')[0].setValue(true);
     const quotaInputs = modal.findAll('input[type="number"]');
-    await quotaInputs[0].setValue(9);
-    await quotaInputs[1].setValue(500000);
+    await quotaInputs[1].setValue(9);
+    await quotaInputs[2].setValue(500000);
     await modal.get("form").trigger("submit");
     await flushPromises();
     expect(createCalls[0]).toMatchObject({
@@ -925,6 +925,54 @@ describe("PicDock admin UI", () => {
     await wrapper.findAll("[aria-label='统计周期'] button")[0].trigger("click");
     await flushPromises();
     expect(requestedDays).toEqual([30, 7]);
+    wrapper.unmount();
+  });
+
+  test("toggles storage quota failover and submits storage priority", async () => {
+    let failoverSaved = null;
+    let createdPayload = null;
+    mockApi(
+      signedInHandlers({
+        settings: (body) => {
+          if (typeof body.storage_quota_failover === "boolean") {
+            failoverSaved = body.storage_quota_failover;
+          }
+          return success({
+            trash_retention_days: 30,
+            dedupe_mode: "off",
+            hotlink_allowlist: "",
+            custom_copy_template: "![{alt}]({url})",
+            storage_quota_failover: Boolean(failoverSaved),
+          });
+        },
+        "storages/create": (body) => {
+          createdPayload = body;
+          return success({ id: "22222222-2222-4222-8222-222222222222" }, 201);
+        },
+      }),
+    );
+
+    const wrapper = await mountApp();
+    await navButton(wrapper, "存储空间").trigger("click");
+    await flushPromises();
+
+    const failoverCheck = wrapper
+      .findAll("label.inline-check")
+      .find((el) => el.text().includes("超额自动顺延至备用存储"))
+      .get("input[type='checkbox']");
+    await failoverCheck.setValue(true);
+    await flushPromises();
+    expect(failoverSaved).toBe(true);
+
+    await wrapper.findAll("button").find((b) => b.text().includes("添加存储")).trigger("click");
+    const modal = wrapper.get("[aria-label='添加存储']");
+    await modal.get("input[placeholder='例如：博客图片']").setValue("R2 Backup");
+    await modal.get("select").setValue("local");
+    await modal.get("input[placeholder='100']").setValue("2");
+    await modal.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(createdPayload.priority).toBe(2);
     wrapper.unmount();
   });
 });

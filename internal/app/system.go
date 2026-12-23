@@ -15,6 +15,7 @@ type serverSettings struct {
 	TrashRetentionDays    int    `json:"trash_retention_days"`
 	DedupeMode            string `json:"dedupe_mode"`
 	StripEXIF             bool   `json:"strip_exif"`
+	StorageQuotaFailover  bool   `json:"storage_quota_failover"`
 	ImageCacheSeconds     int    `json:"image_cache_seconds"`
 	HotlinkAllowlist      string `json:"hotlink_allowlist"`
 	CustomCopyTemplate    string `json:"custom_copy_template"`
@@ -32,6 +33,7 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 		TrashRetentionDays:    30,
 		DedupeMode:            "off",
 		StripEXIF:             true,
+		StorageQuotaFailover:  false,
 		ImageCacheSeconds:     300,
 		HotlinkAllowlist:      "",
 		CustomCopyTemplate:    "![{alt}]({url})",
@@ -62,6 +64,8 @@ func (s *Server) loadSettings(ctx context.Context) serverSettings {
 			}
 		case "strip_exif":
 			cfg.StripEXIF = v != "false"
+		case "storage_quota_failover":
+			cfg.StorageQuotaFailover = v == "true"
 		case "image_cache_seconds":
 			if sec, err := strconv.Atoi(v); err == nil && sec >= 0 && sec <= 31536000 {
 				cfg.ImageCacheSeconds = sec
@@ -107,6 +111,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 		TrashRetentionDays    *int    `json:"trash_retention_days"`
 		DedupeMode            *string `json:"dedupe_mode"`
 		StripEXIF             *bool   `json:"strip_exif"`
+		StorageQuotaFailover  *bool   `json:"storage_quota_failover"`
 		ImageCacheSeconds     *int    `json:"image_cache_seconds"`
 		HotlinkAllowlist      *string `json:"hotlink_allowlist"`
 		CustomCopyTemplate    *string `json:"custom_copy_template"`
@@ -145,6 +150,15 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 			val = "true"
 		}
 		if err := s.setSetting(r.Context(), "strip_exif", val); err != nil {
+			return err
+		}
+	}
+	if req.StorageQuotaFailover != nil {
+		val := "false"
+		if *req.StorageQuotaFailover {
+			val = "true"
+		}
+		if err := s.setSetting(r.Context(), "storage_quota_failover", val); err != nil {
 			return err
 		}
 	}

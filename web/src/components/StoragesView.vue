@@ -16,8 +16,9 @@ import { api, formatBytes, tryCopy } from "../lib/api.js";
 
 const props = defineProps({
   storages: { type: Array, required: true },
+  settings: { type: Object, default: () => ({}) },
 });
-const emit = defineEmits(["refresh", "ask", "notify"]);
+const emit = defineEmits(["refresh", "settings-updated", "ask", "notify"]);
 
 const KIND_LABELS = {
   local: "本地磁盘",
@@ -33,10 +34,12 @@ const editing = ref(null);
 const busy = ref(false);
 const testingConfig = ref(false);
 const testingId = ref("");
+const savingFailover = ref(false);
 
 const form = reactive({
   name: "",
   kind: "minio",
+  priority: 100,
   config: {
     endpoint: "",
     region: "",
@@ -132,6 +135,7 @@ const migrateTargets = computed(() =>
 function resetForm() {
   form.name = "";
   form.kind = "minio";
+  form.priority = 100;
   Object.assign(form.config, {
     endpoint: "",
     region: "",
@@ -159,6 +163,7 @@ function openEdit(storage) {
   editing.value = storage;
   form.name = storage.name;
   form.kind = storage.kind;
+  form.priority = Number.isFinite(Number(storage.priority)) ? Number(storage.priority) : 100;
   Object.assign(form.config, {
     endpoint: storage.config?.endpoint || "",
     region: storage.config?.region || "",
@@ -177,6 +182,24 @@ function openEdit(storage) {
     : 9;
   quotaMonthlyUploadObjects.value = Number(storage.config?.max_monthly_upload_objects || 900000);
   showForm.value = true;
+}
+
+async function toggleQuotaFailover(enabled) {
+  savingFailover.value = true;
+  try {
+    const updated = await api("settings", { storage_quota_failover: Boolean(enabled) });
+    emit("settings-updated", updated);
+    emit(
+      "notify",
+      enabled
+        ? "已开启超额自动顺延：主存储达上限后将按优先级存入备用存储"
+        : "已关闭超额自动顺延：达到额度上限将直接停止上传",
+    );
+  } catch (error) {
+    emit("notify", error.message, true);
+  } finally {
+    savingFailover.value = false;
+  }
 }
 
 async function copyId(id) {
@@ -206,6 +229,7 @@ async function testUnsaved() {
 async function saveStorage() {
   busy.value = true;
   try {
+    const priority = Math.max(0, Math.min(9999, Math.floor(Number(form.priority) || 0)));
     form.config.max_storage_bytes = form.config.quota_enabled
       ? Math.max(1, Math.round(Number(quotaStorageGB.value) * 1024 ** 3))
       : 0;
@@ -216,6 +240,7 @@ async function saveStorage() {
       await api("storages/update", {
         id: editing.value.id,
         name: form.name.trim(),
+        priority,
         config: form.config,
       });
       emit("notify", "存储配置已更新");
@@ -223,6 +248,7 @@ async function saveStorage() {
       await api("storages/create", {
         name: form.name.trim(),
         kind: form.kind,
+        priority,
         config: form.config,
       });
       emit("notify", "存储已添加，建议先测试连接后设为默认");
@@ -312,12 +338,27 @@ async function runMigrate() {
   <div class="page-header">
     <div>
       <h1>存储空间</h1>
-      <p>管理本地磁盘与对象存储实例，支持编辑域名/凭证、保存前测试连接与跨存储迁移。</p>
+      <p>管理本地磁盘与对象存储实例，支持编辑域名/凭证、保存前测试连接、额度保护与跨存储迁移。</p>
     </div>
     <button type="button" class="btn btn-primary" @click="openCreate">
       <Plus :size="16" />添加存储
     </button>
   </div>
+
+  <section class="card" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+    <label class="inline-check" style="font-weight: 600">
+      <input
+        type="checkbox"
+        :checked="Boolean(settings?.storage_quota_failover)"
+        :disabled="savingFailover"
+        @change="toggleQuotaFailover($event.target.checked)"
+      />
+      <span>超额自动顺延至备用存储</span>
+    </label>
+    <p class="field-help" style="margin: 0">
+      开启后，当目标存储触发额度保护上限时，上传会自动按存储优先级（数字越小越优先，同优先级按默认/创建时间）顺延写入下一个可用存储；关闭时超额将直接报错并停止上传。
+    </p>
+  </section>
 
   <div class="card-grid">
     <article v-for="s in storages" :key="s.id" class="card storage-card">
@@ -330,7 +371,7 @@ async function runMigrate() {
           </div>
           <div style="min-width: 0">
             <h3 class="text-truncate">{{ s.name }}</h3>
-            <small class="muted">{{ KIND_LABELS[s.kind] || s.kind }}</small>
+            <small class="muted">{{ KIND_LABELS[s.kind] || s.kind }} · 优先级 {{ s.priority ?? 100 }}</small>
           </div>
         </div>
         <span v-if="s.is_default" class="badge badge-ok">
@@ -457,6 +498,19 @@ async function runMigrate() {
               </select>
             </label>
           </div>
+          <label class="field">
+            <span class="field-label">顺延优先级（数字越小越优先，0–9999）</span>
+            <input
+              v-model.number="form.priority"
+              class="input"
+              type="number"
+              min="0"
+              max="9999"
+              step="1"
+              placeholder="100"
+            />
+            <span class="field-help">开启「超额自动顺延」后，主存储满额将按优先级从小到大依次写入备用存储（如主用填 1、备用填 2）。</span>
+          </label>
 
           <template v-if="isGitKind">
             <div class="field-help" style="padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 10px">

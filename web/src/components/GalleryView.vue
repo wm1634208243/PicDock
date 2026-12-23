@@ -604,6 +604,7 @@ onUnmounted(() => {
       <span class="result-name">{{ item.name }}</span>
       <span v-if="item.liveVideo || item.result?.is_live" class="badge badge-accent">LIVE</span>
       <span v-if="item.duplicate" class="badge badge-warn">已秒传复用</span>
+      <span v-if="item.result?.failover" class="badge badge-warn">已顺延 · {{ item.result.storage_name || "备用存储" }}</span>
       <template v-if="item.pending">
         <div class="progress-bar"><div :style="{ width: item.progress + '%' }"></div></div>
         <span class="muted" style="font-size: 12px">{{ item.progress }}%</span>

@@ -23,6 +23,7 @@ type storageRecord struct {
 	Name                string         `json:"name"`
 	Kind                string         `json:"kind"`
 	Config              storage.Config `json:"config"`
+	Priority            int            `json:"priority"`
 	Default             bool           `json:"is_default"`
 	CreatedAt           time.Time      `json:"created_at"`
 	ImageCount          int64          `json:"image_count"`
@@ -38,7 +39,7 @@ type storageRecord struct {
 func (s *Server) storage(ctx context.Context, id string) (storageRecord, error) {
 	var v storageRecord
 	var data []byte
-	err := s.db.QueryRow(ctx, "SELECT id,name,kind,config,is_default,created_at FROM storages WHERE id=$1", id).Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Default, &v.CreatedAt)
+	err := s.db.QueryRow(ctx, "SELECT id,name,kind,config,priority,is_default,created_at FROM storages WHERE id=$1", id).Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Priority, &v.Default, &v.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, problem(404, "storage_not_found", "存储空间不存在")
 	}
@@ -48,13 +49,33 @@ func (s *Server) storage(ctx context.Context, id string) (storageRecord, error) 
 	return v, err
 }
 
+func (s *Server) fallbackStorageIDs(ctx context.Context, excludeID string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `
+SELECT id FROM storages
+WHERE id <> $1
+ORDER BY priority ASC, is_default DESC, created_at ASC`, excludeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *Server) backend(v storageRecord) (*storage.Backend, error) {
 	return storage.New(v.Kind, filepath.Join(s.cfg.UploadDir, v.ID), v.Config)
 }
 
 func (s *Server) listStorages(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.db.Query(r.Context(), `
-SELECT s.id, s.name, s.kind, s.config, s.is_default, s.created_at,
+SELECT s.id, s.name, s.kind, s.config, s.priority, s.is_default, s.created_at,
        COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL),
        COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NOT NULL),
        COUNT(i.id) FILTER (WHERE i.state IN ('pending','deleting')),
@@ -63,7 +84,7 @@ SELECT s.id, s.name, s.kind, s.config, s.is_default, s.created_at,
 FROM storages s
 LEFT JOIN images i ON i.storage_id = s.id
 GROUP BY s.id
-ORDER BY s.created_at`)
+ORDER BY s.priority ASC, s.is_default DESC, s.created_at ASC`)
 	if err != nil {
 		return err
 	}
@@ -72,7 +93,7 @@ ORDER BY s.created_at`)
 	for rows.Next() {
 		var v storageRecord
 		var data []byte
-		if err := rows.Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Default, &v.CreatedAt, &v.ImageCount, &v.TrashCount, &v.PendingCount, &v.TotalBytes, &v.TrashBytes); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.Kind, &data, &v.Priority, &v.Default, &v.CreatedAt, &v.ImageCount, &v.TrashCount, &v.PendingCount, &v.TotalBytes, &v.TrashBytes); err != nil {
 			return err
 		}
 		if v.Config, err = s.decrypt(data); err != nil {
@@ -97,17 +118,32 @@ ORDER BY s.created_at`)
 	return respond(w, 200, list)
 }
 
+func normalizeStoragePriority(p *int, fallback int) (int, error) {
+	if p == nil {
+		return fallback, nil
+	}
+	if *p < 0 || *p > 9999 {
+		return 0, problem(400, "invalid_priority", "存储优先级需为 0–9999 的整数（数字越小越优先）")
+	}
+	return *p, nil
+}
+
 func (s *Server) createStorage(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		Name   string         `json:"name"`
-		Kind   string         `json:"kind"`
-		Config storage.Config `json:"config"`
+		Name     string         `json:"name"`
+		Kind     string         `json:"kind"`
+		Priority *int           `json:"priority"`
+		Config   storage.Config `json:"config"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
 	if !validName(req.Name) {
 		return problem(400, "invalid_name", "存储名称长度需为 1–120 字节")
+	}
+	priority, err := normalizeStoragePriority(req.Priority, 100)
+	if err != nil {
+		return err
 	}
 	req.Config.Prefix = strings.Trim(req.Config.Prefix, "/")
 	req.Config.PublicURL = strings.TrimRight(req.Config.PublicURL, "/")
@@ -119,7 +155,7 @@ func (s *Server) createStorage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := uuid.NewString()
-	_, err = s.db.Exec(r.Context(), "INSERT INTO storages(id,name,kind,config) VALUES ($1,$2,$3,$4)", id, strings.TrimSpace(req.Name), req.Kind, data)
+	_, err = s.db.Exec(r.Context(), "INSERT INTO storages(id,name,kind,config,priority) VALUES ($1,$2,$3,$4,$5)", id, strings.TrimSpace(req.Name), req.Kind, data, priority)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return problem(409, "duplicate_storage", "已存在同名存储空间")
@@ -132,9 +168,10 @@ func (s *Server) createStorage(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) updateStorage(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		ID     string         `json:"id"`
-		Name   string         `json:"name"`
-		Config storage.Config `json:"config"`
+		ID       string         `json:"id"`
+		Name     string         `json:"name"`
+		Priority *int           `json:"priority"`
+		Config   storage.Config `json:"config"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		return err
@@ -146,6 +183,10 @@ func (s *Server) updateStorage(w http.ResponseWriter, r *http.Request) error {
 		return problem(400, "invalid_name", "存储名称长度需为 1–120 字节")
 	}
 	existing, err := s.storage(r.Context(), req.ID)
+	if err != nil {
+		return err
+	}
+	priority, err := normalizeStoragePriority(req.Priority, existing.Priority)
 	if err != nil {
 		return err
 	}
@@ -177,7 +218,7 @@ func (s *Server) updateStorage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(r.Context(), "UPDATE storages SET name=$1, config=$2 WHERE id=$3", strings.TrimSpace(req.Name), data, req.ID)
+	_, err = s.db.Exec(r.Context(), "UPDATE storages SET name=$1, config=$2, priority=$3 WHERE id=$4", strings.TrimSpace(req.Name), data, priority, req.ID)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return problem(409, "duplicate_storage", "已存在同名存储空间")

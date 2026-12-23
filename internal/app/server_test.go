@@ -819,3 +819,58 @@ func TestStorageQuotaGuardBlocksSecondUpload(t *testing.T) {
 		t.Fatalf("quota stored bytes missing: %v", quota["quota_stored_bytes"])
 	}
 }
+
+func TestStorageQuotaFailoverUsesPriorityOrder(t *testing.T) {
+	_, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+
+	storages := requestJSON(t, client, server.URL, "storages/list", map[string]any{}, cookie, 200)["data"].([]any)
+	primaryID := storages[0].(map[string]any)["id"].(string)
+
+	// Cap primary storage at 1 object with priority 1.
+	requestJSON(t, client, server.URL, "storages/update", map[string]any{
+		"id":       primaryID,
+		"name":     "Local",
+		"priority": 1,
+		"config": map[string]any{
+			"quota_enabled":              true,
+			"max_storage_bytes":          1024 * 1024,
+			"max_monthly_upload_objects": 1,
+		},
+	}, cookie, 200)
+
+	// Add two backup storages with different priorities (lower number = higher priority).
+	backupLowID := requestJSON(t, client, server.URL, "storages/create", map[string]any{
+		"name":     "Backup-Low",
+		"kind":     "local",
+		"priority": 20,
+		"config":   map[string]any{},
+	}, cookie, 201)["data"].(map[string]any)["id"].(string)
+
+	backupHighID := requestJSON(t, client, server.URL, "storages/create", map[string]any{
+		"name":     "Backup-High",
+		"kind":     "local",
+		"priority": 5,
+		"config":   map[string]any{},
+	}, cookie, 201)["data"].(map[string]any)["id"].(string)
+
+	// Enable automatic quota failover.
+	requestJSON(t, client, server.URL, "settings", map[string]any{
+		"storage_quota_failover": true,
+	}, cookie, 200)
+
+	data := pngBytes(t)
+	first := uploadTest(t, server, cookie, "", primaryID, data, 201)["data"].(map[string]any)
+	if first["storage_id"].(string) != primaryID {
+		t.Fatalf("first upload storage_id=%v want=%s", first["storage_id"], primaryID)
+	}
+
+	second := uploadTest(t, server, cookie, "", primaryID, data, 201)["data"].(map[string]any)
+	if second["storage_id"].(string) != backupHighID {
+		t.Fatalf("failover storage_id=%v want=%s (not %s)", second["storage_id"], backupHighID, backupLowID)
+	}
+	if second["failover"] != true {
+		t.Fatalf("expected failover=true, got %v", second["failover"])
+	}
+}

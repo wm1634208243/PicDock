@@ -143,3 +143,5 @@ CREATE TABLE IF NOT EXISTS storage_quota_usage (
  PRIMARY KEY (storage_id, period_start)
 );
 INSERT INTO schema_migrations(version) VALUES (11) ON CONFLICT DO NOTHING;
+ALTER TABLE storages ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 100;
+INSERT INTO schema_migrations(version) VALUES (12) ON CONFLICT DO NOTHING;
