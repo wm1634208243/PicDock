@@ -246,6 +246,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/storages/test", s.wrap(s.admin(s.testStorage)))
 	mux.HandleFunc("POST /api/storages/test-config", s.wrap(s.admin(s.testStorageConfig)))
 	mux.HandleFunc("POST /api/storages/migrate", s.wrap(s.admin(s.migrateStorage)))
+	mux.HandleFunc("POST /api/storages/compact-history", s.wrap(s.admin(s.compactStorageHistory)))
 	mux.HandleFunc("POST /api/tokens/list", s.wrap(s.admin(s.listTokens)))
 	mux.HandleFunc("POST /api/tokens/create", s.wrap(s.admin(s.createToken)))
 	mux.HandleFunc("POST /api/tokens/revoke", s.wrap(s.admin(s.revokeToken)))

@@ -432,6 +432,41 @@ func (s *Server) testStorageConfig(w http.ResponseWriter, r *http.Request) error
 	return respond(w, 200, map[string]bool{"healthy": true})
 }
 
+func (s *Server) compactStorageHistory(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		return err
+	}
+	if err := parseID(req.ID); err != nil {
+		return err
+	}
+	rec, b, err := s.storageAndBackend(r.Context(), req.ID)
+	if err != nil {
+		return err
+	}
+	if rec.Kind != "github" {
+		return problem(400, "compact_unsupported", "仅 GitHub 仓库存储支持在线压缩历史。")
+	}
+	var busy int64
+	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images WHERE storage_id=$1 AND state IN ('pending','deleting')", req.ID).Scan(&busy); err != nil {
+		return err
+	}
+	if busy > 0 {
+		return problem(409, "storage_busy", "该存储正在上传或删除图片，请稍后再压缩历史。")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	res, err := b.CompactGitHistory(ctx)
+	if err != nil {
+		slog.Warn("github history compaction failed", "storage_id", req.ID, "error", err)
+		return problem(502, "compact_failed", "压缩 GitHub 历史失败（请确认令牌具备 Contents 写权限且分支未开启禁止强推保护）："+err.Error())
+	}
+	s.recordAudit(r.Context(), r, s.sessionUsername(r), "storage_history_compacted", rec.Name, fmt.Sprintf("branch=%s already_compact=%t sha=%s", res.Branch, res.AlreadyCompact, res.NewSHA))
+	return respond(w, 200, res)
+}
+
 func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		SourceID string `json:"source_id"`

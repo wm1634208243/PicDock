@@ -5,6 +5,7 @@ import {
   Copy,
   GitBranch,
   HardDrive,
+  History,
   LoaderCircle,
   Minus,
   Pencil,
@@ -37,6 +38,7 @@ const testingConfig = ref(false);
 const testingId = ref("");
 const savingFailover = ref(false);
 const updatingPriorityId = ref("");
+const compactingId = ref("");
 
 const form = reactive({
   name: "",
@@ -78,7 +80,7 @@ const kindHints = computed(() => {
         tokenLabel: "Personal Access Token（PAT）",
         tokenHelp: "需要仓库 Contents 读写权限（Fine-grained token 或 classic repo 权限）。",
         publicPlaceholder: "https://cdn.jsdelivr.net/gh/owner/repo@main",
-        publicHelp: "留空则由服务端代理读取（支持私有库，消耗服务器带宽）；填写后 /i/{file} 重定向到 CDN / raw 地址。注意：Git 删除仅移除最新提交里的文件，历史提交仍占仓库空间。",
+        publicHelp: "留空则由服务端代理读取（支持私有库，消耗服务器带宽）；填写后 /i/{file} 重定向到 CDN / raw 地址。注意：Git 删除仅移除最新提交里的文件，历史提交仍占仓库空间；可在存储卡片上点击「压缩历史」将分支压缩为单提交。",
       };
     case "gitee":
       return {
@@ -224,6 +226,28 @@ async function updatePriority(storage, rawValue) {
   } finally {
     updatingPriorityId.value = "";
   }
+}
+
+function compactHistory(storage) {
+  const branch = storage.config?.region || "main";
+  emit(
+    "ask",
+    "压缩 GitHub 提交历史？",
+    `将把「${storage.name}」的分支 ${branch} 全部提交历史压缩为单个新提交（保留当前所有未删除图片，并强制更新分支指针）。此操作不可撤销；若仓库开启了禁止强推的分支保护将会失败，且实际空间释放需等待 GitHub 后台 GC。`,
+    async () => {
+      compactingId.value = storage.id;
+      try {
+        const res = await api("storages/compact-history", { id: storage.id });
+        if (res.already_compact) {
+          emit("notify", `「${storage.name}」分支 ${res.branch} 当前已是单提交，无需压缩`);
+        } else {
+          emit("notify", `已将「${storage.name}」分支 ${res.branch} 压缩为单提交（等待 GitHub 后台 GC 后释放空间）`);
+        }
+      } finally {
+        compactingId.value = "";
+      }
+    },
+  );
 }
 
 async function copyId(id) {
@@ -503,6 +527,18 @@ async function runMigrate() {
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="openEdit(s)">
           <Pencil :size="13" />编辑
+        </button>
+        <button
+          v-if="s.kind === 'github'"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="compactingId === s.id"
+          title="将分支提交历史压缩为单提交，释放已删文件的历史引用"
+          @click="compactHistory(s)"
+        >
+          <LoaderCircle v-if="compactingId === s.id" :size="13" class="spin" />
+          <History v-else :size="13" />
+          {{ compactingId === s.id ? "压缩中…" : "压缩历史" }}
         </button>
         <button
           v-if="storages.length > 1 && (s.image_count || 0) + (s.trash_count || 0) > 0"

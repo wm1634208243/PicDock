@@ -683,6 +683,7 @@ describe("PicDock admin UI", () => {
 
   test("supports GitHub and Gitee repository storage kinds in StoragesView", async () => {
     const createCalls = [];
+    const compactCalls = [];
     mockApi(
       signedInHandlers({
         "storages/list": () =>
@@ -713,6 +714,15 @@ describe("PicDock admin UI", () => {
           createCalls.push(body);
           return success({ id: "33333333-3333-4333-8333-333333333333" }, 201);
         },
+        "storages/compact-history": (body) => {
+          compactCalls.push(body.id);
+          return success({
+            branch: "img-branch",
+            previous_sha: "old",
+            new_sha: "new",
+            already_compact: false,
+          });
+        },
       }),
     );
     const wrapper = await mountApp();
@@ -722,6 +732,13 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain("alice/pics");
     expect(wrapper.text()).toContain("img-branch");
     expect(wrapper.text()).toContain("2.15 GB / 9.00 GB");
+
+    const compactBtns = wrapper.findAll("button").filter((b) => b.text().includes("压缩历史"));
+    expect(compactBtns).toHaveLength(1);
+    await compactBtns[0].trigger("click");
+    await wrapper.get("[aria-label='压缩 GitHub 提交历史？'] .btn-danger").trigger("click");
+    await flushPromises();
+    expect(compactCalls).toEqual(["22222222-2222-4222-8222-222222222222"]);
 
     await wrapper.findAll("button").find((b) => b.text().includes("添加存储")).trigger("click");
     const modal = wrapper.get("[aria-label='添加存储']");

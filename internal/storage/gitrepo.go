@@ -383,6 +383,151 @@ func (b *Backend) gitDelete(ctx context.Context, key string) error {
 	return errors.New("git repository delete conflict")
 }
 
+// GitCompactResult describes the outcome of squashing a GitHub branch into a single orphan commit.
+type GitCompactResult struct {
+	Branch         string `json:"branch"`
+	PreviousSHA    string `json:"previous_sha"`
+	NewSHA         string `json:"new_sha"`
+	AlreadyCompact bool   `json:"already_compact"`
+}
+
+func (b *Backend) gitRepoAPIURL() string {
+	owner, repo := b.gitRepo()
+	return fmt.Sprintf("%s/repos/%s/%s", b.gitOrigin(), url.PathEscape(owner), url.PathEscape(repo))
+}
+
+func (b *Backend) gitJSON(ctx context.Context, method, endpoint string, payload any, out any) (int, []byte, error) {
+	var bodyReader io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		bodyReader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
+	if err != nil {
+		return 0, nil, err
+	}
+	b.setGitHeaders(req, "")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
+	resp, err := gitHTTPClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return resp.StatusCode, nil, err
+	}
+	if out != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if err := json.Unmarshal(respBody, out); err != nil {
+			return resp.StatusCode, respBody, err
+		}
+	}
+	return resp.StatusCode, respBody, nil
+}
+
+// CompactGitHistory squashes the configured GitHub branch history into a single root commit
+// while keeping the current tree intact.
+func (b *Backend) CompactGitHistory(ctx context.Context) (GitCompactResult, error) {
+	if b.kind != "github" {
+		return GitCompactResult{}, errors.New("history compaction is only supported for github storage")
+	}
+	unlock := lockGitRepo(b.gitLockKey())
+	defer unlock()
+
+	branch := b.gitBranch()
+	escapedBranch := escapeObjectPath(branch)
+	repoURL := b.gitRepoAPIURL()
+
+	var ref struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	status, body, err := b.gitJSON(ctx, http.MethodGet, repoURL+"/git/ref/heads/"+escapedBranch, nil, &ref)
+	if err != nil {
+		return GitCompactResult{}, err
+	}
+	if status == http.StatusNotFound || status == http.StatusConflict {
+		return GitCompactResult{}, fmt.Errorf("GitHub branch %q not found or repository is empty", branch)
+	}
+	if status < 200 || status >= 300 {
+		return GitCompactResult{}, gitAPIError("github", status, body)
+	}
+	headSHA := ref.Object.SHA
+	if headSHA == "" {
+		return GitCompactResult{}, errors.New("GitHub branch ref returned empty commit SHA")
+	}
+
+	var commit struct {
+		SHA  string `json:"sha"`
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+		Parents []struct {
+			SHA string `json:"sha"`
+		} `json:"parents"`
+	}
+	status, body, err = b.gitJSON(ctx, http.MethodGet, repoURL+"/git/commits/"+url.PathEscape(headSHA), nil, &commit)
+	if err != nil {
+		return GitCompactResult{}, err
+	}
+	if status < 200 || status >= 300 {
+		return GitCompactResult{}, gitAPIError("github", status, body)
+	}
+	if len(commit.Parents) == 0 {
+		return GitCompactResult{
+			Branch:         branch,
+			PreviousSHA:    headSHA,
+			NewSHA:         headSHA,
+			AlreadyCompact: true,
+		}, nil
+	}
+	if commit.Tree.SHA == "" {
+		return GitCompactResult{}, errors.New("GitHub commit returned empty tree SHA")
+	}
+
+	var newCommit struct {
+		SHA string `json:"sha"`
+	}
+	status, body, err = b.gitJSON(ctx, http.MethodPost, repoURL+"/git/commits", map[string]any{
+		"message": "chore(picdock): compact repository history",
+		"tree":    commit.Tree.SHA,
+		"parents": []string{},
+	}, &newCommit)
+	if err != nil {
+		return GitCompactResult{}, err
+	}
+	if status < 200 || status >= 300 {
+		return GitCompactResult{}, gitAPIError("github", status, body)
+	}
+	if newCommit.SHA == "" {
+		return GitCompactResult{}, errors.New("GitHub create commit returned empty SHA")
+	}
+
+	status, body, err = b.gitJSON(ctx, http.MethodPatch, repoURL+"/git/refs/heads/"+escapedBranch, map[string]any{
+		"sha":   newCommit.SHA,
+		"force": true,
+	}, nil)
+	if err != nil {
+		return GitCompactResult{}, err
+	}
+	if status < 200 || status >= 300 {
+		return GitCompactResult{}, gitAPIError("github", status, body)
+	}
+	return GitCompactResult{
+		Branch:         branch,
+		PreviousSHA:    headSHA,
+		NewSHA:         newCommit.SHA,
+		AlreadyCompact: false,
+	}, nil
+}
+
 func gitAPIError(kind string, status int, body []byte) error {
 	var parsed struct {
 		Message string `json:"message"`

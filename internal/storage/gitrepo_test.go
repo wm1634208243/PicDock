@@ -272,3 +272,113 @@ func TestGiteeStorageLifecycle(t *testing.T) {
 		t.Fatalf("empty PublicURL should stay empty for proxy mode, got %q", pub)
 	}
 }
+
+func TestGitHubCompactHistory(t *testing.T) {
+	var mu sync.Mutex
+	headSHA := "commit-head"
+	parents := []string{"commit-parent"}
+	createCalls := 0
+	patchCalls := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/pics/git/ref/heads/img-branch":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"object": map[string]string{"sha": headSHA},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/pics/git/commits/"+headSHA:
+			parentObjs := make([]map[string]string, 0, len(parents))
+			for _, p := range parents {
+				parentObjs = append(parentObjs, map[string]string{"sha": p})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"sha":     headSHA,
+				"tree":    map[string]string{"sha": "tree-123"},
+				"parents": parentObjs,
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/pics/git/commits":
+			createCalls++
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if !strings.Contains(string(raw), `"parents":[]`) {
+				t.Errorf("expected empty parents array JSON, got %s", string(raw))
+			}
+			var body struct {
+				Tree string `json:"tree"`
+			}
+			if err := json.Unmarshal(raw, &body); err != nil || body.Tree != "tree-123" {
+				t.Errorf("unexpected create commit body: %s err=%v", string(raw), err)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"sha": "commit-squashed"})
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/alice/pics/git/refs/heads/img-branch":
+			patchCalls++
+			var body struct {
+				SHA   string `json:"sha"`
+				Force bool   `json:"force"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if body.SHA != "commit-squashed" || !body.Force {
+				t.Errorf("unexpected patch ref body: %+v", body)
+			}
+			headSHA = body.SHA
+			parents = nil
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]string{"sha": headSHA}})
+		default:
+			http.Error(w, "unexpected request: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	gh, err := New("github", "", Config{
+		Endpoint:  srv.URL,
+		Bucket:    "alice/pics",
+		Region:    "img-branch",
+		SecretKey: "ghp_testtoken",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := gh.CompactGitHistory(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.AlreadyCompact || res.PreviousSHA != "commit-head" || res.NewSHA != "commit-squashed" || res.Branch != "img-branch" {
+		t.Fatalf("unexpected first compact result: %+v", res)
+	}
+	if createCalls != 1 || patchCalls != 1 {
+		t.Fatalf("expected 1 create and 1 patch call, got create=%d patch=%d", createCalls, patchCalls)
+	}
+
+	// Calling again on an orphan root commit should be an idempotent no-op.
+	res2, err := gh.CompactGitHistory(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res2.AlreadyCompact || res2.NewSHA != "commit-squashed" {
+		t.Fatalf("unexpected second compact result: %+v", res2)
+	}
+	if createCalls != 1 || patchCalls != 1 {
+		t.Fatalf("idempotent compact should not call POST/PATCH, got create=%d patch=%d", createCalls, patchCalls)
+	}
+
+	gitee, err := New("gitee", "", Config{
+		Endpoint:  srv.URL,
+		Bucket:    "bob/img",
+		SecretKey: "gitee_tok",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gitee.CompactGitHistory(context.Background()); err == nil {
+		t.Fatal("expected error when compacting gitee storage")
+	}
+}

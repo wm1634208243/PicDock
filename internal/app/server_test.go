@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -901,5 +902,67 @@ func TestStorageQuotaFailoverUsesPriorityOrder(t *testing.T) {
 	wantOrder := []string{primaryID, backupLowID, backupHighID}
 	if gotOrder[0] != wantOrder[0] || gotOrder[1] != wantOrder[1] || gotOrder[2] != wantOrder[2] {
 		t.Fatalf("storages/list order=%v want=%v", gotOrder, wantOrder)
+	}
+}
+
+func TestCompactStorageHistoryEndpoint(t *testing.T) {
+	_, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+
+	storages := requestJSON(t, client, server.URL, "storages/list", map[string]any{}, cookie, 200)["data"].([]any)
+	localID := storages[0].(map[string]any)["id"].(string)
+	requestJSON(t, client, server.URL, "storages/compact-history", map[string]any{"id": localID}, cookie, 400)
+
+	var mu sync.Mutex
+	headSHA := "old-sha"
+	parents := []string{"parent-sha"}
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/pics/git/ref/heads/main":
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]string{"sha": headSHA}})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/alice/pics/git/commits/"+headSHA:
+			ps := make([]map[string]string, 0, len(parents))
+			for _, p := range parents {
+				ps = append(ps, map[string]string{"sha": p})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"sha":     headSHA,
+				"tree":    map[string]string{"sha": "tree-abc"},
+				"parents": ps,
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/alice/pics/git/commits":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"sha": "new-sha"})
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/alice/pics/git/refs/heads/main":
+			headSHA = "new-sha"
+			parents = nil
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]string{"sha": headSHA}})
+		default:
+			http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer ghSrv.Close()
+
+	ghID := requestJSON(t, client, server.URL, "storages/create", map[string]any{
+		"name": "GH Backup",
+		"kind": "github",
+		"config": map[string]any{
+			"endpoint":   ghSrv.URL,
+			"bucket":     "alice/pics",
+			"region":     "main",
+			"secret_key": "ghp_testtoken",
+		},
+	}, cookie, 201)["data"].(map[string]any)["id"].(string)
+
+	first := requestJSON(t, client, server.URL, "storages/compact-history", map[string]any{"id": ghID}, cookie, 200)["data"].(map[string]any)
+	if first["already_compact"] != false || first["new_sha"] != "new-sha" {
+		t.Fatalf("unexpected first compact response: %v", first)
+	}
+	second := requestJSON(t, client, server.URL, "storages/compact-history", map[string]any{"id": ghID}, cookie, 200)["data"].(map[string]any)
+	if second["already_compact"] != true || second["new_sha"] != "new-sha" {
+		t.Fatalf("unexpected second compact response: %v", second)
 	}
 }
