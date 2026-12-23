@@ -883,4 +883,23 @@ func TestStorageQuotaFailoverUsesPriorityOrder(t *testing.T) {
 	if third["storage_id"].(string) != backupLowID {
 		t.Fatalf("after priority update failover storage_id=%v want=%s", third["storage_id"], backupLowID)
 	}
+
+	// Default storage must stay first in storages/list even with a larger priority number.
+	requestJSON(t, client, server.URL, "storages/priority", map[string]any{
+		"id":       primaryID,
+		"priority": 50,
+	}, cookie, 200)
+	listed := requestJSON(t, client, server.URL, "storages/list", map[string]any{}, cookie, 200)["data"].([]any)
+	if len(listed) != 3 {
+		t.Fatalf("storages/list len=%d want=3", len(listed))
+	}
+	gotOrder := []string{
+		listed[0].(map[string]any)["id"].(string),
+		listed[1].(map[string]any)["id"].(string),
+		listed[2].(map[string]any)["id"].(string),
+	}
+	wantOrder := []string{primaryID, backupLowID, backupHighID}
+	if gotOrder[0] != wantOrder[0] || gotOrder[1] != wantOrder[1] || gotOrder[2] != wantOrder[2] {
+		t.Fatalf("storages/list order=%v want=%v", gotOrder, wantOrder)
+	}
 }

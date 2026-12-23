@@ -84,7 +84,7 @@ SELECT s.id, s.name, s.kind, s.config, s.priority, s.is_default, s.created_at,
 FROM storages s
 LEFT JOIN images i ON i.storage_id = s.id
 GROUP BY s.id
-ORDER BY s.priority ASC, s.is_default DESC, s.created_at ASC`)
+ORDER BY s.is_default DESC, s.priority ASC, s.created_at ASC`)
 	if err != nil {
 		return err
 	}
