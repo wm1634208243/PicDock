@@ -8,13 +8,17 @@ RUN npm run build
 FROM golang:1.26-alpine AS server
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY docs/ ./docs/
 COPY picgo-plugin-picdock/ ./picgo-plugin-picdock/
 COPY --from=web /src/internal/web/assets ./internal/web/assets
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/picdock ./cmd/picdock
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/picdock ./cmd/picdock
 
 FROM alpine:3.23
 RUN apk add --no-cache ca-certificates tzdata \
