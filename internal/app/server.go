@@ -100,8 +100,8 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	}
 	// Parallel migrate holds one connection per in-flight image for the row lock,
 	// and each worker may briefly need a second connection for quota reservation.
-	if poolCfg.MaxConns < 16 {
-		poolCfg.MaxConns = 16
+	if poolCfg.MaxConns < migratePoolSize() {
+		poolCfg.MaxConns = migratePoolSize()
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {

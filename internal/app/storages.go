@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -529,9 +530,33 @@ func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"migrated": migrated, "remaining": remaining, "failed": failed})
 }
 
-// defaultMigrateConcurrency bounds how many images a migrate request copies at once
-// so the process does not open unlimited storage connections.
-const defaultMigrateConcurrency = 4
+// Migrate downloads are I/O bound, so concurrency follows CPU count with a
+// floor and ceiling: concurrency = min(16, max(2, runtime.NumCPU())).
+const (
+	minMigrateConcurrency = 2
+	maxMigrateConcurrency = 16
+)
+
+func migrateConcurrency() int {
+	n := runtime.NumCPU()
+	if n < minMigrateConcurrency {
+		return minMigrateConcurrency
+	}
+	if n > maxMigrateConcurrency {
+		return maxMigrateConcurrency
+	}
+	return n
+}
+
+func migratePoolSize() int32 {
+	// Each in-flight image can hold a row-lock connection and briefly need a
+	// second connection for quota reservation.
+	n := int32(maxMigrateConcurrency*2 + 8)
+	if n < 16 {
+		return 16
+	}
+	return n
+}
 
 // migrateImageHook is set by tests to observe in-flight migrate work.
 var migrateImageHook func()
@@ -541,7 +566,7 @@ func (s *Server) migrateImageBatch(ctx context.Context, ids []string, srcID, dst
 		return s.migrateGitImageBatch(ctx, ids, srcID, dstID, src, dst, dstConfig)
 	}
 	var stop atomic.Bool
-	return forEachBounded(ctx, ids, defaultMigrateConcurrency, func(id string) error {
+	return forEachBounded(ctx, ids, migrateConcurrency(), func(id string) error {
 		if stop.Load() {
 			return problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")
 		}
@@ -574,7 +599,7 @@ type gitMigrateItem struct {
 func (s *Server) migrateGitImageBatch(ctx context.Context, ids []string, srcID, dstID string, src, dst *storage.Backend, dstConfig storage.Config) (migrated, failed int, firstErr error) {
 	items := make([]gitMigrateItem, len(ids))
 	var stop atomic.Bool
-	_, _, _ = forEachBounded(ctx, ids, defaultMigrateConcurrency, func(id string) error {
+	_, _, _ = forEachBounded(ctx, ids, migrateConcurrency(), func(id string) error {
 		idx := indexOfID(ids, id)
 		if stop.Load() {
 			items[idx] = gitMigrateItem{id: id, err: problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")}

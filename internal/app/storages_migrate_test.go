@@ -15,6 +15,16 @@ import (
 	"time"
 )
 
+func TestMigrateConcurrencyFormula(t *testing.T) {
+	got := migrateConcurrency()
+	if got < minMigrateConcurrency || got > maxMigrateConcurrency {
+		t.Fatalf("migrateConcurrency()=%d, want between %d and %d", got, minMigrateConcurrency, maxMigrateConcurrency)
+	}
+	if migratePoolSize() < int32(maxMigrateConcurrency*2) {
+		t.Fatalf("pool size %d is too small for migrate ceiling %d", migratePoolSize(), maxMigrateConcurrency)
+	}
+}
+
 func TestForEachBoundedLimitsConcurrencyAndContinuesOnError(t *testing.T) {
 	ids := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
 	var current, peak atomic.Int32
@@ -84,8 +94,8 @@ func TestConcurrentStorageMigrate(t *testing.T) {
 	if peak.Load() < 2 {
 		t.Fatalf("expected concurrent migrate, peak=%d", peak.Load())
 	}
-	if peak.Load() > defaultMigrateConcurrency {
-		t.Fatalf("migrate concurrency %d exceeded limit %d", peak.Load(), defaultMigrateConcurrency)
+	if peak.Load() > int32(migrateConcurrency()) {
+		t.Fatalf("migrate concurrency %d exceeded limit %d", peak.Load(), migrateConcurrency())
 	}
 
 	for _, id := range ids {
