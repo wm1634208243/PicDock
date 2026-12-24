@@ -276,9 +276,9 @@ SELECT i.id, i.filename, i.alt, i.tags, i.album_id, a.name, i.storage_id, s.name
 FROM images i
 JOIN storages s ON s.id = i.storage_id
 LEFT JOIN albums a ON a.id = i.album_id
-WHERE i.sha256 = $1 AND i.state = 'ready' AND i.deleted_at IS NULL
+WHERE i.sha256 = $1 AND i.state = 'ready' AND i.deleted_at IS NULL AND i.uploaded_by = $2
 ORDER BY i.created_at ASC
-LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.Tags, &existing.AlbumID, &existing.AlbumName, &existing.StorageID, &existing.StorageName, &existing.MIME, &existing.Extension, &existing.Size, &existing.Width, &existing.Height, &existing.SHA256, &existing.liveVideoKey, &existing.LiveVideoSize, &existing.CreatedAt)
+LIMIT 1`, sum, s.uploadOwner(r)).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.Tags, &existing.AlbumID, &existing.AlbumName, &existing.StorageID, &existing.StorageName, &existing.MIME, &existing.Extension, &existing.Size, &existing.Width, &existing.Height, &existing.SHA256, &existing.liveVideoKey, &existing.LiveVideoSize, &existing.CreatedAt)
 	if err == nil {
 		duplicateID = existing.ID
 		if settings.DedupeMode == "reuse" && !force && (liveReader == nil || existing.liveVideoKey != "") {
@@ -380,7 +380,7 @@ LIMIT 1`, sum).Scan(&existing.ID, &existing.Filename, &existing.Alt, &existing.T
 			}
 			return quotaErr
 		}
-		_, insertErr := reservation.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,live_video_key,live_video_mime,live_video_size,state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending')`, id, candID, albumID, key, filename, alt, tags, mime, ext, uploadSize, cfg.Width, cfg.Height, sum, liveKey, liveMime, liveSize)
+		_, insertErr := reservation.Exec(r.Context(), `INSERT INTO images(id,storage_id,album_id,object_key,filename,alt,tags,mime,extension,size,width,height,sha256,live_video_key,live_video_mime,live_video_size,state,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'pending',$17)`, id, candID, albumID, key, filename, alt, tags, mime, ext, uploadSize, cfg.Width, cfg.Height, sum, liveKey, liveMime, liveSize, s.uploadOwner(r))
 		if insertErr != nil {
 			_ = reservation.Rollback(r.Context())
 			return insertErr
@@ -513,6 +513,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	}
 	args := []any{}
 	filter := ` WHERE i.state='ready'`
+	filter += s.appendOwnerFilter(r, "i", &args)
 	if search := strings.TrimSpace(req.Search); search != "" {
 		args = append(args, "%"+search+"%")
 		p := "$" + strconv.Itoa(len(args))
@@ -604,6 +605,9 @@ func (s *Server) updateImage(w http.ResponseWriter, r *http.Request) error {
 	if err := parseID(req.ID); err != nil {
 		return err
 	}
+	if err := s.requireOwnedImage(r, req.ID); err != nil {
+		return err
+	}
 	if req.Filename != nil {
 		name := strings.TrimSpace(*req.Filename)
 		if name == "" || len(name) > 255 {
@@ -672,6 +676,9 @@ func (s *Server) batchAlbumImages(w http.ResponseWriter, r *http.Request) error 
 	if err := validateIDs(req.IDs); err != nil {
 		return err
 	}
+	if err := s.requireOwnedIDs(r, req.IDs); err != nil {
+		return err
+	}
 	var albumPtr *string
 	if raw := strings.TrimSpace(req.AlbumID); raw != "" {
 		if err := parseID(raw); err != nil {
@@ -694,6 +701,9 @@ func (s *Server) batchDownloadImages(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	if err := s.requireOwnedIDs(r, req.IDs); err != nil {
 		return err
 	}
 	rows, err := s.db.Query(r.Context(), `
@@ -821,6 +831,9 @@ func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) error {
 	if err := parseID(req.ID); err != nil {
 		return err
 	}
+	if err := s.requireOwnedImage(r, req.ID); err != nil {
+		return err
+	}
 	if _, err := s.softDeleteIDs(r.Context(), []string{req.ID}); err != nil {
 		return err
 	}
@@ -835,6 +848,9 @@ func (s *Server) batchDeleteImages(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	if err := s.requireOwnedIDs(r, req.IDs); err != nil {
 		return err
 	}
 	count, err := s.softDeleteIDs(r.Context(), req.IDs)
@@ -852,6 +868,9 @@ func (s *Server) restoreImages(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if err := validateIDs(req.IDs); err != nil {
+		return err
+	}
+	if err := s.requireOwnedIDs(r, req.IDs); err != nil {
 		return err
 	}
 	tag, err := s.db.Exec(r.Context(), "UPDATE images SET deleted_at=NULL WHERE id = ANY($1::uuid[]) AND state='ready' AND deleted_at IS NOT NULL", req.IDs)
@@ -875,6 +894,9 @@ func (s *Server) purgeImages(w http.ResponseWriter, r *http.Request) error {
 	if err := validateIDs(req.IDs); err != nil {
 		return err
 	}
+	if err := s.requireOwnedIDs(r, req.IDs); err != nil {
+		return err
+	}
 	purged := 0
 	for _, id := range req.IDs {
 		if err := s.removeImage(r.Context(), id, false); err != nil {
@@ -893,7 +915,9 @@ func (s *Server) emptyTrash(w http.ResponseWriter, r *http.Request) error {
 	}
 	purged := 0
 	for {
-		rows, err := s.db.Query(r.Context(), "SELECT id FROM images WHERE state='ready' AND deleted_at IS NOT NULL ORDER BY deleted_at ASC, id LIMIT 100")
+		args := []any{}
+		query := "SELECT id FROM images WHERE state='ready' AND deleted_at IS NOT NULL" + s.appendOwnerFilter(r, "", &args) + " ORDER BY deleted_at ASC, id LIMIT 100"
+		rows, err := s.db.Query(r.Context(), query, args...)
 		if err != nil {
 			return err
 		}
@@ -943,7 +967,9 @@ func (s *Server) trashSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	days := s.trashRetentionDays(r.Context())
 	var count int
-	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images WHERE state='ready' AND deleted_at IS NOT NULL").Scan(&count); err != nil {
+	args := []any{}
+	query := "SELECT COUNT(*) FROM images WHERE state='ready' AND deleted_at IS NOT NULL" + s.appendOwnerFilter(r, "", &args)
+	if err := s.db.QueryRow(r.Context(), query, args...).Scan(&count); err != nil {
 		return err
 	}
 	return respond(w, 200, map[string]any{"retention_days": days, "count": count})
@@ -955,6 +981,9 @@ func (s *Server) serveTrashPreview(w http.ResponseWriter, r *http.Request) error
 	id := strings.TrimSuffix(file, ext)
 	if uuid.Validate(id) != nil {
 		return problem(404, "image_not_found", "图片不存在")
+	}
+	if err := s.requireOwnedImage(r, id); err != nil {
+		return err
 	}
 	var entry cachedImage
 	err := s.db.QueryRow(r.Context(), "SELECT storage_id,object_key,mime,extension,size,width,height,sha256,created_at FROM images WHERE id=$1 AND state='ready' AND deleted_at IS NOT NULL", id).Scan(&entry.storageID, &entry.key, &entry.mime, &entry.extension, &entry.size, &entry.width, &entry.height, &entry.sha256, &entry.created)

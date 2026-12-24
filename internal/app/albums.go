@@ -20,13 +20,19 @@ type albumView struct {
 }
 
 func (s *Server) listAlbums(w http.ResponseWriter, r *http.Request) error {
+	args := []any{}
+	ownerJoin := ""
+	if !s.seesAllImages(r) {
+		args = append(args, s.sessionUsername(r))
+		ownerJoin = " AND i.uploaded_by=$1"
+	}
 	rows, err := s.db.Query(r.Context(), `
 SELECT a.id, a.name, a.is_public, a.created_at,
        COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL)
 FROM albums a
-LEFT JOIN images i ON i.album_id = a.id
+LEFT JOIN images i ON i.album_id = a.id`+ownerJoin+`
 GROUP BY a.id
-ORDER BY a.created_at ASC`)
+ORDER BY a.created_at ASC`, args...)
 	if err != nil {
 		return err
 	}

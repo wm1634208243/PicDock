@@ -154,7 +154,7 @@ function removeUser(user) {
   emit(
     "ask",
     "删除这个用户？",
-    `将删除「${user.username}」及其登录会话。图片、存储和凭证仍保留在站点中。`,
+    `将删除「${user.username}」及其登录会话。该用户的图片和上传凭证会转给引导管理员。`,
     async () => {
       await api("users/delete", { username: user.username });
       emit("notify", "用户已删除");
@@ -168,7 +168,7 @@ function removeUser(user) {
   <div class="page-header">
     <div>
       <h1>用户管理</h1>
-      <p>创建账号并分配权限。图片、存储和上传凭证仍为站点共享资源。</p>
+      <p>创建账号并分配权限。普通用户只能管理自己上传的图片；存储仍为站点共享。</p>
     </div>
     <button type="button" class="btn btn-primary" @click="openCreate">
       <Plus :size="16" />创建用户

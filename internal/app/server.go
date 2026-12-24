@@ -155,6 +155,14 @@ func (s *Server) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	adminName := s.cfg.AdminUser
+	_ = tx.QueryRow(ctx, "SELECT username FROM admins WHERE role='admin' ORDER BY CASE WHEN username=$1 THEN 0 ELSE 1 END, username LIMIT 1", s.cfg.AdminUser).Scan(&adminName)
+	if _, err = tx.Exec(ctx, "UPDATE images SET uploaded_by=$1 WHERE uploaded_by IS NULL OR uploaded_by=''", adminName); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE upload_tokens SET created_by=$1 WHERE created_by IS NULL OR created_by=''", adminName); err != nil {
+		return err
+	}
 	// Detect a changed encryption key before accepting requests.
 	rows, err := tx.Query(ctx, "SELECT config FROM storages")
 	if err != nil {

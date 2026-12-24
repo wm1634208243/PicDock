@@ -230,6 +230,12 @@ func (s *Server) statsOverview(w http.ResponseWriter, r *http.Request) error {
 		PeriodLiveViews int64 `json:"period_live_views"`
 		PeriodBlocked   int64 `json:"period_blocked"`
 	}
+	ownerArgs := []any{}
+	ownerWhere := ""
+	if !s.seesAllImages(r) {
+		ownerArgs = append(ownerArgs, s.sessionUsername(r))
+		ownerWhere = " WHERE uploaded_by=$1"
+	}
 	if err := s.db.QueryRow(ctx, `
 SELECT
   COUNT(*) FILTER (WHERE state='ready' AND deleted_at IS NULL),
@@ -239,23 +245,28 @@ SELECT
   COUNT(*) FILTER (WHERE state='ready' AND deleted_at IS NOT NULL),
   COALESCE(SUM(size) FILTER (WHERE state='ready' AND deleted_at IS NOT NULL), 0),
   COALESCE(SUM(views) FILTER (WHERE state='ready' AND deleted_at IS NULL), 0)
-FROM images`).Scan(
+FROM images`+ownerWhere, ownerArgs...).Scan(
 		&summary.TotalImages, &summary.TotalBytes, &summary.LivePhotos, &summary.LiveBytes,
 		&summary.TrashImages, &summary.TrashBytes, &summary.TotalViews,
 	); err != nil {
 		return err
 	}
 
-	_ = s.db.QueryRow(ctx, `
+	if s.seesAllImages(r) {
+		_ = s.db.QueryRow(ctx, `
 SELECT COALESCE(views, 0) FROM daily_stats WHERE day = (NOW() AT TIME ZONE 'UTC')::date`).Scan(&summary.TodayViews)
 
-	if err := s.db.QueryRow(ctx, `
+		if err := s.db.QueryRow(ctx, `
 SELECT COALESCE(SUM(views), 0), COALESCE(SUM(live_views), 0), COALESCE(SUM(hotlink_blocked), 0)
 FROM daily_stats
 WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)`, days).Scan(
-		&summary.PeriodViews, &summary.PeriodLiveViews, &summary.PeriodBlocked,
-	); err != nil {
-		return err
+			&summary.PeriodViews, &summary.PeriodLiveViews, &summary.PeriodBlocked,
+		); err != nil {
+			return err
+		}
+	} else {
+		summary.PeriodViews = summary.TotalViews
+		summary.TodayViews = summary.TotalViews
 	}
 
 	// Build zero-filled date spine for the last N days.
@@ -276,12 +287,18 @@ WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)`, 
 	uploadByDay := make(map[string]uploadDay, days)
 	viewByDay := make(map[string]viewDay, days)
 
+	uploadArgs := []any{days}
+	uploadOwner := ""
+	if !s.seesAllImages(r) {
+		uploadArgs = append(uploadArgs, s.sessionUsername(r))
+		uploadOwner = " AND uploaded_by=$2"
+	}
 	uRows, err := s.db.Query(ctx, `
 SELECT to_char((created_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS d,
        COUNT(*), COALESCE(SUM(size + live_video_size), 0)
 FROM images
-WHERE state='ready' AND created_at >= (((NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)) AT TIME ZONE 'UTC')
-GROUP BY 1 ORDER BY 1`, days)
+WHERE state='ready' AND created_at >= (((NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)) AT TIME ZONE 'UTC')`+uploadOwner+`
+GROUP BY 1 ORDER BY 1`, uploadArgs...)
 	if err != nil {
 		return err
 	}
@@ -295,23 +312,25 @@ GROUP BY 1 ORDER BY 1`, days)
 	}
 	uRows.Close()
 
-	vRows, err := s.db.Query(ctx, `
+	if s.seesAllImages(r) {
+		vRows, err := s.db.Query(ctx, `
 SELECT to_char(day, 'YYYY-MM-DD') AS d, views, live_views, hotlink_blocked
 FROM daily_stats
 WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)
 ORDER BY day`, days)
-	if err != nil {
-		return err
-	}
-	for vRows.Next() {
-		var it viewDay
-		if err := vRows.Scan(&it.Day, &it.Views, &it.LiveViews, &it.Blocked); err != nil {
-			vRows.Close()
+		if err != nil {
 			return err
 		}
-		viewByDay[it.Day] = it
+		for vRows.Next() {
+			var it viewDay
+			if err := vRows.Scan(&it.Day, &it.Views, &it.LiveViews, &it.Blocked); err != nil {
+				vRows.Close()
+				return err
+			}
+			viewByDay[it.Day] = it
+		}
+		vRows.Close()
 	}
-	vRows.Close()
 
 	uploadTrend := make([]uploadDay, 0, days)
 	viewTrend := make([]viewDay, 0, days)
@@ -336,12 +355,16 @@ ORDER BY day`, days)
 		Bytes  int64  `json:"bytes"`
 	}
 	formats := []formatStat{}
+	formatOwner := ""
+	if ownerWhere != "" {
+		formatOwner = " AND uploaded_by=$1"
+	}
 	fRows, err := s.db.Query(ctx, `
 SELECT UPPER(extension), COUNT(*), COALESCE(SUM(size), 0)
 FROM images
-WHERE state='ready' AND deleted_at IS NULL
+WHERE state='ready' AND deleted_at IS NULL`+formatOwner+`
 GROUP BY UPPER(extension)
-ORDER BY COUNT(*) DESC`)
+ORDER BY COUNT(*) DESC`, ownerArgs...)
 	if err != nil {
 		return err
 	}
@@ -364,14 +387,18 @@ ORDER BY COUNT(*) DESC`)
 		Bytes int64  `json:"bytes"`
 	}
 	storages := []storageStat{}
+	storageJoin := ""
+	if ownerWhere != "" {
+		storageJoin = " AND i.uploaded_by=$1"
+	}
 	sRows, err := s.db.Query(ctx, `
 SELECT s.id, s.name, s.kind,
        COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL),
        COALESCE(SUM(i.size + i.live_video_size) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL), 0)
 FROM storages s
-LEFT JOIN images i ON i.storage_id = s.id
+LEFT JOIN images i ON i.storage_id = s.id`+storageJoin+`
 GROUP BY s.id
-ORDER BY 5 DESC, s.created_at ASC`)
+ORDER BY 5 DESC, s.created_at ASC`, ownerArgs...)
 	if err != nil {
 		return err
 	}
@@ -400,13 +427,17 @@ ORDER BY 5 DESC, s.created_at ASC`)
 		StorageName  string `json:"storage_name"`
 	}
 	topViewed := []topImage{}
+	topOwner := ""
+	if ownerWhere != "" {
+		topOwner = " AND i.uploaded_by=$1"
+	}
 	tvRows, err := s.db.Query(ctx, `
 SELECT i.id, i.filename, i.extension, i.size, i.width, i.height, i.views, (i.live_video_key <> ''), s.name
 FROM images i
 JOIN storages s ON s.id = i.storage_id
-WHERE i.state='ready' AND i.deleted_at IS NULL AND i.views > 0
+WHERE i.state='ready' AND i.deleted_at IS NULL AND i.views > 0`+topOwner+`
 ORDER BY i.views DESC, i.created_at DESC
-LIMIT 10`)
+LIMIT 10`, ownerArgs...)
 	if err != nil {
 		return err
 	}
@@ -428,9 +459,9 @@ LIMIT 10`)
 SELECT i.id, i.filename, i.extension, (i.size + i.live_video_size), i.width, i.height, i.views, (i.live_video_key <> ''), s.name
 FROM images i
 JOIN storages s ON s.id = i.storage_id
-WHERE i.state='ready' AND i.deleted_at IS NULL
+WHERE i.state='ready' AND i.deleted_at IS NULL`+topOwner+`
 ORDER BY (i.size + i.live_video_size) DESC, i.created_at DESC
-LIMIT 10`)
+LIMIT 10`, ownerArgs...)
 	if err != nil {
 		return err
 	}
@@ -453,25 +484,27 @@ LIMIT 10`)
 		Blocked int64  `json:"blocked"`
 	}
 	topReferers := []refererStat{}
-	rRows, err := s.db.Query(ctx, `
+	if s.seesAllImages(r) {
+		rRows, err := s.db.Query(ctx, `
 SELECT host, COALESCE(SUM(hits), 0), COALESCE(SUM(blocked), 0)
 FROM daily_referers
 WHERE day >= (NOW() AT TIME ZONE 'UTC')::date - make_interval(days => $1 - 1)
 GROUP BY host
 ORDER BY (COALESCE(SUM(hits), 0) + COALESCE(SUM(blocked), 0)) DESC
 LIMIT 10`, days)
-	if err != nil {
-		return err
-	}
-	for rRows.Next() {
-		var rf refererStat
-		if err := rRows.Scan(&rf.Host, &rf.Hits, &rf.Blocked); err != nil {
-			rRows.Close()
+		if err != nil {
 			return err
 		}
-		topReferers = append(topReferers, rf)
+		for rRows.Next() {
+			var rf refererStat
+			if err := rRows.Scan(&rf.Host, &rf.Hits, &rf.Blocked); err != nil {
+				rRows.Close()
+				return err
+			}
+			topReferers = append(topReferers, rf)
+		}
+		rRows.Close()
 	}
-	rRows.Close()
 
 	return respond(w, 200, map[string]any{
 		"days":         days,

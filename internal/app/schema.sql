@@ -165,3 +165,7 @@ BEGIN
     INSERT INTO schema_migrations(version) VALUES (14) ON CONFLICT DO NOTHING;
   END IF;
 END $$;
+ALTER TABLE images ADD COLUMN IF NOT EXISTS uploaded_by TEXT;
+CREATE INDEX IF NOT EXISTS images_uploaded_by_idx ON images(uploaded_by, created_at DESC, id);
+ALTER TABLE upload_tokens ADD COLUMN IF NOT EXISTS created_by TEXT;
+INSERT INTO schema_migrations(version) VALUES (15) ON CONFLICT DO NOTHING;

@@ -74,6 +74,12 @@ func (s *Server) backend(v storageRecord) (*storage.Backend, error) {
 }
 
 func (s *Server) listStorages(w http.ResponseWriter, r *http.Request) error {
+	args := []any{}
+	ownerJoin := ""
+	if !s.seesAllImages(r) {
+		args = append(args, s.sessionUsername(r))
+		ownerJoin = " AND i.uploaded_by=$1"
+	}
 	rows, err := s.db.Query(r.Context(), `
 SELECT s.id, s.name, s.kind, s.config, s.priority, s.is_default, s.created_at,
        COUNT(i.id) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL),
@@ -82,9 +88,9 @@ SELECT s.id, s.name, s.kind, s.config, s.priority, s.is_default, s.created_at,
        COALESCE(SUM(i.size) FILTER (WHERE i.state='ready' AND i.deleted_at IS NULL), 0),
        COALESCE(SUM(i.size) FILTER (WHERE i.state='ready' AND i.deleted_at IS NOT NULL), 0)
 FROM storages s
-LEFT JOIN images i ON i.storage_id = s.id
+LEFT JOIN images i ON i.storage_id = s.id`+ownerJoin+`
 GROUP BY s.id
-ORDER BY s.is_default DESC, s.priority ASC, s.created_at ASC`)
+ORDER BY s.is_default DESC, s.priority ASC, s.created_at ASC`, args...)
 	if err != nil {
 		return err
 	}

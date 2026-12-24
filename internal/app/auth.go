@@ -218,11 +218,12 @@ func (s *Server) uploadAuth(h handler) handler {
 			return problem(401, "invalid_token", "上传凭证格式无效")
 		}
 		var storageID *string
+		var createdBy *string
 		err := s.db.QueryRow(
 			r.Context(),
-			"UPDATE upload_tokens SET last_used_at=NOW() WHERE hash=$1 AND (expires_at IS NULL OR expires_at>NOW()) RETURNING storage_id",
+			"UPDATE upload_tokens SET last_used_at=NOW() WHERE hash=$1 AND (expires_at IS NULL OR expires_at>NOW()) RETURNING storage_id, created_by",
 			tokenHash(strings.TrimPrefix(auth, "Bearer ")),
-		).Scan(&storageID)
+		).Scan(&storageID, &createdBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return problem(401, "invalid_token", "上传凭证无效、已撤销或已过期")
 		}
@@ -232,6 +233,13 @@ func (s *Server) uploadAuth(h handler) handler {
 		if storageID != nil && *storageID != "" {
 			r = r.WithContext(context.WithValue(r.Context(), tokenStorageKey{}, *storageID))
 		}
+		owner := s.cfg.AdminUser
+		if createdBy != nil && *createdBy != "" {
+			owner = *createdBy
+		} else if admin, adminErr := s.bootstrapAdminUsername(r.Context()); adminErr == nil && admin != "" {
+			owner = admin
+		}
+		r = r.WithContext(context.WithValue(r.Context(), tokenOwnerKey{}, owner))
 		return h(w, r)
 	}
 }
@@ -471,7 +479,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	secret := "pd_" + randomSecret()
 	id := uuid.NewString()
-	if _, err := s.db.Exec(r.Context(), "INSERT INTO upload_tokens(id,name,hash,storage_id,expires_at) VALUES ($1,$2,$3,$4,$5)", id, strings.TrimSpace(req.Name), tokenHash(secret), storageID, expiresAt); err != nil {
+	if _, err := s.db.Exec(r.Context(), "INSERT INTO upload_tokens(id,name,hash,storage_id,expires_at,created_by) VALUES ($1,$2,$3,$4,$5,$6)", id, strings.TrimSpace(req.Name), tokenHash(secret), storageID, expiresAt, s.sessionUsername(r)); err != nil {
 		return err
 	}
 	s.recordAudit(r.Context(), r, s.sessionUsername(r), "token_created", strings.TrimSpace(req.Name), id)

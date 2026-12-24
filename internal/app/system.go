@@ -710,8 +710,8 @@ ON CONFLICT (short) DO UPDATE SET config=EXCLUDED.config, updated_at=NOW()`, sID
 		}
 		tags := normalizeTags(img.Tags)
 		if _, err := tx.Exec(ctx, `
-INSERT INTO images(id, storage_id, album_id, object_key, filename, alt, tags, mime, extension, size, width, height, sha256, state, live_video_key, live_video_mime, live_video_size, created_at, deleted_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+INSERT INTO images(id, storage_id, album_id, object_key, filename, alt, tags, mime, extension, size, width, height, sha256, state, live_video_key, live_video_mime, live_video_size, created_at, deleted_at, uploaded_by)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 ON CONFLICT (id) DO UPDATE SET
   filename = EXCLUDED.filename,
   alt = EXCLUDED.alt,
@@ -720,7 +720,7 @@ ON CONFLICT (id) DO UPDATE SET
   deleted_at = EXCLUDED.deleted_at`,
 			img.ID, img.StorageID, albumPtr, img.ObjectKey, img.Filename, img.Alt, tags,
 			img.MIME, img.Extension, img.Size, img.Width, img.Height, img.SHA256, state,
-			img.LiveVideoKey, img.LiveVideoMime, img.LiveVideoSize, created, img.DeletedAt); err == nil {
+			img.LiveVideoKey, img.LiveVideoMime, img.LiveVideoSize, created, img.DeletedAt, s.cfg.AdminUser); err == nil {
 			restoredImages++
 		} else {
 			skippedImages++
@@ -728,6 +728,9 @@ ON CONFLICT (id) DO UPDATE SET
 	}
 
 	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if err := s.assignOrphanUploads(ctx); err != nil {
 		return err
 	}
 	s.invalidateSettingsCache()

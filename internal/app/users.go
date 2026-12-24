@@ -396,11 +396,21 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) error {
 			return problem(400, "last_admin", "不能删除最后一位管理员")
 		}
 	}
+	adminName, err := s.bootstrapAdminUsername(r.Context())
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.Begin(r.Context())
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(r.Context())
+	if _, err = tx.Exec(r.Context(), "UPDATE images SET uploaded_by=$1 WHERE uploaded_by=$2", adminName, username); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(r.Context(), "UPDATE upload_tokens SET created_by=$1 WHERE created_by=$2", adminName, username); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(r.Context(), "DELETE FROM sessions WHERE username=$1", username); err != nil {
 		return err
 	}
