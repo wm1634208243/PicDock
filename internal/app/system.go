@@ -126,6 +126,10 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(w, r, &req); err != nil {
 		return err
 	}
+	mutating := req.TrashRetentionDays != nil || req.DedupeMode != nil || req.StripEXIF != nil || req.StorageQuotaFailover != nil || req.ImageCacheSeconds != nil || req.HotlinkAllowlist != nil || req.CustomCopyTemplate != nil || req.PublicGalleryEnabled != nil || req.PublicGalleryScope != nil || req.PublicGalleryTitle != nil || req.PublicGallerySubtitle != nil || req.ActivePublicTheme != nil || req.PublicCustomHead != nil || req.PublicCustomBody != nil
+	if mutating && !s.currentUser(r).has(PermSettings) {
+		return problem(403, "forbidden", "没有执行此操作的权限")
+	}
 	if req.TrashRetentionDays != nil {
 		days := *req.TrashRetentionDays
 		if days < 0 || days > 365 {

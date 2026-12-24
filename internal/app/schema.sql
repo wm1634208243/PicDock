@@ -153,3 +153,15 @@ BEGIN
     INSERT INTO schema_migrations(version) VALUES (13) ON CONFLICT DO NOTHING;
   END IF;
 END $$;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS permissions TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE admins DROP CONSTRAINT IF EXISTS admins_role_check;
+ALTER TABLE admins ADD CONSTRAINT admins_role_check CHECK (role IN ('admin', 'user'));
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = 14) THEN
+    UPDATE admins SET role = 'admin', enabled = TRUE, permissions = ARRAY['images','upload','storage','tokens','users','settings'];
+    INSERT INTO schema_migrations(version) VALUES (14) ON CONFLICT DO NOTHING;
+  END IF;
+END $$;

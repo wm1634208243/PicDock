@@ -82,6 +82,8 @@ function signedInHandlers(overrides = {}) {
         public_url: "http://localhost",
         max_upload_mb: 20,
         version: "1.2.0",
+        role: "admin",
+        permissions: ["images", "upload", "storage", "tokens", "users", "settings"],
       }),
     "images/list": (body) =>
       body.trashed
@@ -90,6 +92,7 @@ function signedInHandlers(overrides = {}) {
     "storages/list": () => success([sampleStorage]),
     "albums/list": () => success([sampleAlbum]),
     "tokens/list": () => success([]),
+    "users/list": () => success([]),
     "skins/list": () => success([]),
     settings: () =>
       success({
@@ -180,6 +183,8 @@ describe("PicDock admin UI", () => {
                 public_url: "http://localhost",
                 max_upload_mb: 20,
                 version: "1.2.0",
+                role: "admin",
+                permissions: ["images", "upload", "storage", "tokens", "users", "settings"],
               })
             : failure(401, "unauthorized", "请先登录"),
         login: (body) => {

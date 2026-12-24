@@ -13,6 +13,7 @@ import {
   Menu,
   Settings,
   Trash2,
+  Users,
 } from "@lucide/vue";
 import BrandIcon from "./components/BrandIcon.vue";
 import LoginView from "./components/LoginView.vue";
@@ -25,6 +26,7 @@ import TokensView from "./components/TokensView.vue";
 import GuideView from "./components/GuideView.vue";
 import PublicGalleryView from "./components/PublicGalleryView.vue";
 import SettingsView from "./components/SettingsView.vue";
+import UsersView from "./components/UsersView.vue";
 import ImageModal from "./components/ImageModal.vue";
 import AvatarModal from "./components/AvatarModal.vue";
 import PasswordModal from "./components/PasswordModal.vue";
@@ -47,10 +49,13 @@ const sessionInfo = ref({
   public_url: location.origin,
   max_upload_mb: 20,
   version: "1.7.3",
+  role: "admin",
+  permissions: ["images", "upload", "storage", "tokens", "users", "settings"],
 });
 const storages = ref([]);
 const albums = ref([]);
 const tokens = ref([]);
+const users = ref([]);
 const serverSettings = ref({
   trash_retention_days: 30,
   dedupe_mode: "off",
@@ -121,8 +126,24 @@ const sectionTitles = {
   tokens: "上传凭证",
   guide: "接入指南",
   public: "公开画廊",
+  users: "用户管理",
   settings: "系统设置",
 };
+
+function hasPerm(perm) {
+  if (sessionInfo.value.role === "admin") return true;
+  const perms = sessionInfo.value.permissions;
+  if (!Array.isArray(perms)) return sessionInfo.value.role !== "user";
+  return perms.includes(perm);
+}
+
+function firstAllowedSection() {
+  if (hasPerm("images") || hasPerm("upload")) return "images";
+  if (hasPerm("storage")) return "storages";
+  if (hasPerm("tokens")) return "tokens";
+  if (hasPerm("users")) return "users";
+  return "settings";
+}
 
 const defaultStorage = computed(
   () => storages.value.find((s) => s.is_default) || storages.value[0],
@@ -196,17 +217,39 @@ function deleteSkin(skin) {
 
 async function loadMeta() {
   try {
-    const [st, al, tk, cfg] = await Promise.all([
-      api("storages/list"),
-      api("albums/list"),
-      api("tokens/list"),
-      api("settings"),
-      loadSkins(),
-    ]);
-    storages.value = st;
-    albums.value = al;
-    tokens.value = tk;
-    serverSettings.value = cfg;
+    const jobs = [api("settings")];
+    const keys = ["settings"];
+    if (hasPerm("storage") || hasPerm("images") || hasPerm("upload") || hasPerm("tokens")) {
+      jobs.push(api("storages/list"));
+      keys.push("storages");
+    } else {
+      storages.value = [];
+    }
+    if (hasPerm("images")) {
+      jobs.push(api("albums/list"));
+      keys.push("albums");
+    } else {
+      albums.value = [];
+    }
+    if (hasPerm("tokens")) {
+      jobs.push(api("tokens/list"));
+      keys.push("tokens");
+    } else {
+      tokens.value = [];
+    }
+    if (hasPerm("users")) {
+      jobs.push(api("users/list"));
+      keys.push("users");
+    } else {
+      users.value = [];
+    }
+    const [results] = await Promise.all([Promise.all(jobs), loadSkins()]);
+    const mapped = Object.fromEntries(keys.map((key, idx) => [key, results[idx]]));
+    if (mapped.settings) serverSettings.value = mapped.settings;
+    if (mapped.storages) storages.value = mapped.storages;
+    if (mapped.albums) albums.value = mapped.albums;
+    if (mapped.tokens) tokens.value = mapped.tokens;
+    if (mapped.users) users.value = mapped.users;
   } catch (error) {
     if (error.status === 401) {
       authenticated.value = false;
@@ -226,6 +269,7 @@ async function initialize() {
   try {
     sessionInfo.value = await api("session");
     authenticated.value = true;
+    if (!sectionAllowed(section.value)) section.value = firstAllowedSection();
     await loadMeta();
   } catch {
     authenticated.value = false;
@@ -237,6 +281,7 @@ async function initialize() {
 async function onAuthenticated() {
   sessionInfo.value = await api("session");
   authenticated.value = true;
+  section.value = firstAllowedSection();
   await loadMeta();
   galleryReloadKey.value++;
 }
@@ -252,7 +297,35 @@ async function logout() {
   }
 }
 
+function sectionAllowed(target) {
+  switch (target) {
+    case "images":
+      return hasPerm("images") || hasPerm("upload");
+    case "stats":
+    case "albums":
+    case "trash":
+      return hasPerm("images");
+    case "storages":
+      return hasPerm("storage");
+    case "tokens":
+      return hasPerm("tokens");
+    case "public":
+      return hasPerm("settings");
+    case "users":
+      return hasPerm("users");
+    case "guide":
+    case "settings":
+      return true;
+    default:
+      return false;
+  }
+}
+
 function navigate(target) {
+  if (!sectionAllowed(target)) {
+    notify("当前账号没有访问该页面的权限", true);
+    return;
+  }
   section.value = target;
   mobileNav.value = false;
   if (target === "trash") trashReloadKey.value++;
@@ -411,6 +484,7 @@ onUnmounted(() => {
       <div class="nav-group">
         <div class="nav-group-label">内容管理</div>
         <button
+          v-if="hasPerm('images') || hasPerm('upload')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'images' }"
@@ -419,6 +493,7 @@ onUnmounted(() => {
           <Images :size="17" /><span>图片库</span>
         </button>
         <button
+          v-if="hasPerm('images')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'stats' }"
@@ -427,6 +502,7 @@ onUnmounted(() => {
           <BarChart3 :size="17" /><span>数据统计</span>
         </button>
         <button
+          v-if="hasPerm('images')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'albums' }"
@@ -436,6 +512,7 @@ onUnmounted(() => {
           <span v-if="albums.length" class="nav-badge">{{ albums.length }}</span>
         </button>
         <button
+          v-if="hasPerm('images')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'trash' }"
@@ -449,6 +526,7 @@ onUnmounted(() => {
       <div class="nav-group">
         <div class="nav-group-label">系统与接入</div>
         <button
+          v-if="hasPerm('storage')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'storages' }"
@@ -458,6 +536,7 @@ onUnmounted(() => {
           <span class="nav-badge">{{ storages.length }}</span>
         </button>
         <button
+          v-if="hasPerm('tokens')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'tokens' }"
@@ -474,6 +553,7 @@ onUnmounted(() => {
           <BookOpen :size="17" /><span>接入指南</span>
         </button>
         <button
+          v-if="hasPerm('settings')"
           type="button"
           class="nav-item"
           :class="{ active: section === 'public' }"
@@ -481,6 +561,15 @@ onUnmounted(() => {
         >
           <Globe :size="17" /><span>公开画廊</span>
           <span v-if="serverSettings.public_gallery_enabled" class="nav-badge">已开</span>
+        </button>
+        <button
+          v-if="hasPerm('users')"
+          type="button"
+          class="nav-item"
+          :class="{ active: section === 'users' }"
+          @click="navigate('users')"
+        >
+          <Users :size="17" /><span>用户管理</span>
         </button>
         <button
           type="button"
@@ -511,7 +600,7 @@ onUnmounted(() => {
             </span>
             <div class="user-meta">
               <strong>{{ sessionInfo.username || "admin" }}</strong>
-              <small>管理员 · 点击换头像</small>
+              <small>{{ sessionInfo.role === "admin" ? "管理员" : "用户" }} · 点击换头像</small>
             </div>
           </button>
           <button
@@ -547,6 +636,7 @@ onUnmounted(() => {
 
         <nav class="topbar-nav" aria-label="顶部主导航">
           <button
+            v-if="hasPerm('images') || hasPerm('upload')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'images' }"
@@ -555,6 +645,7 @@ onUnmounted(() => {
             <Images :size="15" /><span>图片库</span>
           </button>
           <button
+            v-if="hasPerm('images')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'stats' }"
@@ -563,6 +654,7 @@ onUnmounted(() => {
             <BarChart3 :size="15" /><span>统计</span>
           </button>
           <button
+            v-if="hasPerm('images')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'albums' }"
@@ -572,6 +664,7 @@ onUnmounted(() => {
             <span v-if="albums.length" class="nav-badge">{{ albums.length }}</span>
           </button>
           <button
+            v-if="hasPerm('images')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'trash' }"
@@ -581,6 +674,7 @@ onUnmounted(() => {
             <span v-if="trashCount > 0" class="nav-badge">{{ trashCount }}</span>
           </button>
           <button
+            v-if="hasPerm('storage')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'storages' }"
@@ -589,6 +683,7 @@ onUnmounted(() => {
             <HardDrive :size="15" /><span>存储</span>
           </button>
           <button
+            v-if="hasPerm('tokens')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'tokens' }"
@@ -605,12 +700,22 @@ onUnmounted(() => {
             <BookOpen :size="15" /><span>指南</span>
           </button>
           <button
+            v-if="hasPerm('settings')"
             type="button"
             class="topbar-nav-item"
             :class="{ active: section === 'public' }"
             @click="navigate('public')"
           >
             <Globe :size="15" /><span>画廊</span>
+          </button>
+          <button
+            v-if="hasPerm('users')"
+            type="button"
+            class="topbar-nav-item"
+            :class="{ active: section === 'users' }"
+            @click="navigate('users')"
+          >
+            <Users :size="15" /><span>用户</span>
           </button>
           <button
             type="button"
@@ -658,6 +763,8 @@ onUnmounted(() => {
           :trash-count="trashCount"
           :initial-album-id="initialAlbumId"
           :reload-key="galleryReloadKey"
+          :can-upload="hasPerm('upload')"
+          :can-manage="hasPerm('images')"
           @refresh="loadMeta"
           @ask="ask"
           @notify="notify"
@@ -730,11 +837,21 @@ onUnmounted(() => {
           @notify="notify"
         />
 
+        <UsersView
+          v-else-if="section === 'users'"
+          :users="users"
+          :current-username="sessionInfo.username"
+          @refresh="loadMeta"
+          @ask="ask"
+          @notify="notify"
+        />
+
         <SettingsView
           v-else-if="section === 'settings'"
           :username="sessionInfo.username"
           :avatar-url="sessionInfo.avatar_url"
           :server-settings="serverSettings"
+          :can-manage-settings="hasPerm('settings')"
           @settings-updated="(val) => (serverSettings = val)"
           @avatar-updated="(url) => (sessionInfo.avatar_url = url)"
           @open-avatar="showAvatarModal = true"

@@ -38,6 +38,8 @@ const props = defineProps({
   trashCount: { type: Number, default: 0 },
   initialAlbumId: { type: String, default: "" },
   reloadKey: { type: Number, default: 0 },
+  canUpload: { type: Boolean, default: true },
+  canManage: { type: Boolean, default: true },
 });
 const emit = defineEmits([
   "refresh",
@@ -113,6 +115,12 @@ const hasFilters = computed(
 );
 
 async function load() {
+  if (!props.canManage) {
+    images.value = [];
+    total.value = 0;
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   try {
     const data = await api("images/list", {
@@ -325,6 +333,10 @@ async function uploadSingleItem(item) {
 }
 
 async function handleFiles(fileList) {
+  if (!props.canUpload) {
+    emit("notify", "当前账号没有上传权限", true);
+    return;
+  }
   const all = Array.from(fileList || []);
   const imageFiles = all.filter((f) => isImageFile(f));
   const videoByBase = new Map();
@@ -415,6 +427,7 @@ async function retryItem(item) {
 }
 
 function onPaste(event) {
+  if (!props.canUpload) return;
   const tag = event.target?.tagName?.toLowerCase();
   if (tag === "input" || tag === "textarea" || event.target?.isContentEditable) {
     return;
@@ -433,6 +446,7 @@ function onPaste(event) {
 }
 
 function onWindowDragEnter(event) {
+  if (!props.canUpload) return;
   if (!event.dataTransfer?.types?.includes("Files")) return;
   dragDepth++;
   globalDrag.value = true;
@@ -476,7 +490,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="globalDrag" class="drop-overlay">
+  <div v-if="canUpload && globalDrag" class="drop-overlay">
     <div class="drop-overlay-inner">
       <Upload :size="36" />
       <h2>松开以上传图片</h2>
@@ -484,7 +498,7 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <div class="stats-grid">
+  <div v-if="canManage" class="stats-grid">
     <div class="card stat-card">
       <span>活跃图片</span>
       <strong>{{ totalActiveCount }}</strong>
@@ -508,6 +522,7 @@ onUnmounted(() => {
   </div>
 
   <section
+    v-if="canUpload"
     class="upload-panel"
     :class="{ dragging: draggingZone, 'mobile-opts-open': mobileUploadOptsOpen }"
     @dragover.prevent="draggingZone = true"
@@ -624,7 +639,7 @@ onUnmounted(() => {
   </section>
 
   <!-- Filter & view toolbar -->
-  <div class="toolbar" :class="{ 'mobile-filters-open': mobileFiltersOpen }">
+  <div v-if="canManage" class="toolbar" :class="{ 'mobile-filters-open': mobileFiltersOpen }">
     <div class="toolbar-group">
       <div class="search-box">
         <Search :size="15" />
@@ -880,16 +895,16 @@ onUnmounted(() => {
   </div>
 
   <!-- Empty state -->
-  <section v-else-if="!loading" class="card empty-state">
+  <section v-else-if="canManage && !loading" class="card empty-state">
     <div class="empty-icon"><ImagePlus :size="26" /></div>
     <h3>{{ hasFilters ? "没有找到匹配的图片" : "还没有上传图片" }}</h3>
     <p>{{ hasFilters ? "尝试调整搜索关键词、相册、格式或存储筛选。" : "点击选择图片，或直接拖拽、Ctrl+V 粘贴上传。" }}</p>
     <button v-if="hasFilters" type="button" class="btn btn-secondary btn-sm" @click="resetFilters">重置筛选</button>
-    <button v-else type="button" class="btn btn-primary btn-sm" @click="uploader.click()">上传第一张图片</button>
+    <button v-else-if="canUpload" type="button" class="btn btn-primary btn-sm" @click="uploader.click()">上传第一张图片</button>
   </section>
 
   <!-- Pagination -->
-  <div v-if="total > 0" class="pagination">
+  <div v-if="canManage && total > 0" class="pagination">
     <span>第 {{ page }} / {{ totalPages }} 页 · 共 {{ total }} 张图片</span>
     <div class="pagination-btns">
       <button type="button" class="btn-icon" aria-label="上一页" :disabled="page <= 1 || loading" @click="page--; load()">

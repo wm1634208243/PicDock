@@ -36,6 +36,7 @@ const props = defineProps({
   username: { type: String, default: "admin" },
   avatarUrl: { type: String, default: "" },
   serverSettings: { type: Object, required: true },
+  canManageSettings: { type: Boolean, default: true },
 });
 const emit = defineEmits([
   "settings-updated",
@@ -88,10 +89,12 @@ watch(
 );
 
 async function loadInfo() {
-  try {
-    sysInfo.value = await api("system/info");
-  } catch {
-    /* ignore */
+  if (props.canManageSettings) {
+    try {
+      sysInfo.value = await api("system/info");
+    } catch {
+      /* ignore */
+    }
   }
   try {
     const res = await api("2fa/status");
@@ -267,7 +270,7 @@ async function saveServerSettings() {
         </div>
       </div>
 
-      <div class="field" style="padding-top: 12px; border-top: 1px solid var(--border)">
+      <div v-if="canManageSettings" class="field" style="padding-top: 12px; border-top: 1px solid var(--border)">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px">
           <div class="setting-info">
             <strong>自定义后台皮肤与主题包</strong>
@@ -479,7 +482,7 @@ async function saveServerSettings() {
       </div>
     </section>
 
-    <form class="card settings-card" @submit.prevent="saveServerSettings">
+    <form v-if="canManageSettings" class="card settings-card" @submit.prevent="saveServerSettings">
       <h2>服务端策略（保存在 PostgreSQL）</h2>
       <div class="form-grid-2">
         <label class="field">
@@ -549,7 +552,7 @@ async function saveServerSettings() {
       </div>
     </form>
 
-    <section class="card settings-card">
+    <section v-if="canManageSettings" class="card settings-card">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
         <h2>系统状态与诊断</h2>
         <div style="display: flex; gap: 8px; flex-wrap: wrap">
@@ -610,7 +613,7 @@ async function saveServerSettings() {
             <template v-else>{{ (username || "A").slice(0, 1) }}</template>
           </span>
           <div class="setting-info">
-            <strong>当前管理员：{{ username }}</strong>
+            <strong>当前账号：{{ username }}</strong>
             <span>支持从图片库挑选、上传本地图片或填写直链，并自由拖动缩放裁切；也可直接点击左下角头像更换。</span>
           </div>
         </div>
@@ -704,7 +707,7 @@ async function saveServerSettings() {
       </form>
     </section>
 
-    <section class="card settings-card">
+    <section v-if="canManageSettings" class="card settings-card">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
         <div>
           <h2>安全审计日志</h2>

@@ -82,7 +82,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var hash string
 	var totpEnc []byte
 	var totpEnabled bool
-	err := s.db.QueryRow(r.Context(), "SELECT password_hash, totp_secret, totp_enabled FROM admins WHERE username=$1", req.Username).Scan(&hash, &totpEnc, &totpEnabled)
+	var enabled bool
+	err := s.db.QueryRow(r.Context(), "SELECT password_hash, totp_secret, totp_enabled, enabled FROM admins WHERE username=$1", req.Username).Scan(&hash, &totpEnc, &totpEnabled, &enabled)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -92,6 +93,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil || errors.Is(err, pgx.ErrNoRows) {
 		s.recordAudit(r.Context(), r, req.Username, "login_failed", req.Username, "bad_password")
 		return problem(401, "invalid_credentials", "用户名或密码错误")
+	}
+	if !enabled {
+		s.recordAudit(r.Context(), r, req.Username, "login_failed", req.Username, "disabled")
+		return problem(403, "account_disabled", "该账号已停用")
 	}
 	if totpEnabled {
 		if strings.TrimSpace(req.TOTPCode) == "" {
@@ -173,13 +178,19 @@ func (s *Server) admin(h handler) handler {
 			return problem(401, "unauthorized", "请先登录")
 		}
 		sessHash := tokenHash(cookie.Value)
-		var username string
-		if err := s.db.QueryRow(r.Context(), "SELECT username FROM sessions WHERE hash=$1 AND expires_at>NOW()", sessHash).Scan(&username); err != nil {
+		var user sessionUser
+		if err := s.db.QueryRow(r.Context(), "SELECT a.username, a.role, a.enabled, a.permissions FROM sessions s JOIN admins a ON a.username=s.username WHERE s.hash=$1 AND s.expires_at>NOW()", sessHash).
+			Scan(&user.Username, &user.Role, &user.Enabled, &user.Permissions); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return problem(401, "unauthorized", "登录已过期，请重新登录。")
 			}
 			return err
 		}
+		if !user.Enabled {
+			_, _ = s.db.Exec(r.Context(), "DELETE FROM sessions WHERE hash=$1", sessHash)
+			return problem(401, "unauthorized", "该账号已停用，请重新登录。")
+		}
+		user.Permissions = permissionSet(user.Role, user.Permissions)
 		// Enforce session-bound CSRF token on mutating/browser POST requests (except session bootstrap & logout).
 		if r.Method == http.MethodPost && r.URL.Path != "/api/session" && r.URL.Path != "/api/logout" {
 			gotCSRF := strings.TrimSpace(r.Header.Get("X-PicDock-CSRF"))
@@ -191,7 +202,8 @@ func (s *Server) admin(h handler) handler {
 				}
 			}
 		}
-		r = r.WithContext(context.WithValue(r.Context(), adminUserKey{}, username))
+		ctx := context.WithValue(r.Context(), adminUserKey{}, user.Username)
+		r = r.WithContext(context.WithValue(ctx, sessionUserKey{}, user))
 		return h(w, r)
 	}
 }
@@ -200,7 +212,7 @@ func (s *Server) uploadAuth(h handler) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		auth := r.Header.Get("Authorization")
 		if auth == "" {
-			return s.admin(h)(w, r)
+			return s.require(PermUpload, h)(w, r)
 		}
 		if !strings.HasPrefix(auth, "Bearer ") {
 			return problem(401, "invalid_token", "上传凭证格式无效")
@@ -241,6 +253,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 	}
 	sessHash := tokenHash(cookie.Value)
 	username := s.sessionUsername(r)
+	user := s.currentUser(r)
 	var totpEnabled bool
 	var avatarURL string
 	_ = s.db.QueryRow(r.Context(), "SELECT totp_enabled, avatar_url FROM admins WHERE username=$1", username).Scan(&totpEnabled, &avatarURL)
@@ -252,6 +265,8 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) error {
 		"version":       AppVersion,
 		"csrf_token":    s.csrfTokenForSession(sessHash),
 		"totp_enabled":  totpEnabled,
+		"role":          user.Role,
+		"permissions":   user.Permissions,
 	})
 }
 

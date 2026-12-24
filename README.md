@@ -31,9 +31,10 @@
 - **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；管理后台「接入指南」支持**一键下载 `picgo-plugin-picdock.zip`**（内附预填当前站点 `PUBLIC_URL` 的说明），并内置 **API 参考与主题/皮肤包开发文档**（支持中英文切换、代码块复制与 `cURL / JS / Python` 上传示例）。
 - **5 套原创皮肤 + 自定义后台皮肤包**：默认启用 **晴岚（macOS 液态玻璃质感）**，内置**晴岚、杂志、玄夜、靛序、胶片** 5 套风格鲜明的原创皮肤及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**无遮罩侧边停靠主题工坊**（支持左右停靠切换与收起全屏预览，实时调整布局、字体、密度、扁平/描边/阴影/毛玻璃质感、**独立结构维度** `gallery_layout` 图库结构 / `nav_style` 导航形态 / `control_shape` 控件形态、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
 - **公开画廊 & 可插拔 SPA 主题包**：管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式画廊与 `.zip` 模板。详见 [主题与皮肤包开发文档](docs/theme-development.md)。
+- **多用户与权限**：首次启动仍用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 创建一名拥有全部权限的管理员。管理员可在「用户管理」中创建用户、停用/启用、重置密码并分配权限：管理图片、上传、管理存储、管理上传凭证、管理用户、管理站点设置。管理员始终拥有全部权限；缺少权限的请求会被接口拒绝。不能停用或删除最后一位仍启用的管理员。图片、存储和上传凭证仍为站点共享资源，不按用户隔离图库。登录、会话、2FA、改密和头像均按账号独立保存。
 - **账号安全、备份恢复与部署**：支持点击左下角头像直接**从图片库挑选、本地上传或填直链并自由圆形裁切自定义头像**；内置 **TOTP 两步验证（2FA）**、**安全审计日志（保留 180 天）**、**元数据 JSON 备份导出与一键导入恢复**、可配置直链 `Cache-Control` 缓存时长、Session 绑定 HMAC CSRF 令牌、同源公开画廊与后台 API 隔离、SSRF Link-Local 拦截、AES-256-GCM 加密存储凭证与 2FA 密钥、Docker Compose 部署与 GHCR 预构建镜像。
 
-当前版本面向单管理员自用部署。支持 JPEG、PNG、GIF、WebP、AVIF 及实况伴生视频（`.MOV`/`.MP4`），默认单文件上限 20 MB，可配置为 1–512 MB。上传时采用流式处理与格式/尺寸校验，上限为一亿像素。
+当前版本支持多用户账号与可分配权限。支持 JPEG、PNG、GIF、WebP、AVIF 及实况伴生视频（`.MOV`/`.MP4`），默认单文件上限 20 MB，可配置为 1–512 MB。上传时采用流式处理与格式/尺寸校验，上限为一亿像素。
 
 ## 快速部署
 
@@ -68,7 +69,7 @@ docker compose logs -f app
 
 打开 `PUBLIC_URL/admin/`（公开画廊未开启时，访问 `PUBLIC_URL` 也会自动跳转至 `/admin/`），使用 `.env` 中的管理员账号登录。默认存储为本地磁盘，上传后即可复制图片直链。
 
-`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，管理员账号和密码保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。登录后可在管理界面修改密码、开启 TOTP 两步验证（2FA）及更换个人头像，新密码长度为 12–72 字节。
+`PUBLIC_URL` 需要与浏览器实际访问的协议、域名和端口一致，仅支持域名根路径部署。更改它会影响新返回的直链。首次启动后，引导管理员账号保存在数据库中，修改 `.env` 中的初始账号配置只对新数据库生效。升级已有数据库时会把原管理员标记为拥有全部权限的管理员，不会丢失该账号。管理员登录后可创建其他用户并分配权限；每位用户可自行修改密码、开启 TOTP 两步验证（2FA）及更换个人头像，新密码长度为 12–72 字节。
 
 ## 数据目录
 
@@ -202,7 +203,7 @@ curl -X POST 'https://img.example.com/api/upload' \
 }
 ```
 
-上传凭证只具有上传权限，管理接口通过管理员会话 Cookie 及 Session 绑定 CSRF 令牌（`X-PicDock-CSRF`）鉴权。管理接口均使用 POST 和 JSON 请求体。
+上传凭证只具有上传权限。管理接口通过登录会话 Cookie 及 Session 绑定 CSRF 令牌（`X-PicDock-CSRF`）鉴权，并按账号权限校验。管理接口均使用 POST 和 JSON 请求体。
 
 公开路由使用 GET 或 HEAD，无需鉴权。
 
@@ -217,8 +218,8 @@ curl -X POST 'https://img.example.com/api/upload' \
 | ------------------------ | --------------------------------------------------- | -------------------------------------------------- |
 | `/api/login`             | `{"username":"admin","password":"...","totp_code":""}` | 登录并设置会话 Cookie（开启 2FA 时需传 6 位动态码） |
 | `/api/logout`            | `{}`                                                | 注销当前会话                                       |
-| `/api/session`           | `{}`                                                | 获取管理员用户名、头像、CSRF 令牌、2FA 状态与版本号 |
-| `/api/password`          | `{"current_password":"...","new_password":"..."}`   | 校验当前密码后更新管理员密码（12–72 字节）         |
+| `/api/session`           | `{}`                                                | 获取当前用户名、角色、权限、头像、CSRF 令牌、2FA 状态与版本号 |
+| `/api/password`          | `{"current_password":"...","new_password":"..."}`   | 校验当前密码后更新当前账号密码（12–72 字节）         |
 | `/api/avatar`            | `{"avatar_url":"..."}`                              | 更新自定义头像（支持图片 data URI、`/i/` 或 HTTPS 直链，空串恢复默认） |
 | `/api/2fa/status`        | `{}`                                                | 查询当前管理员 TOTP 两步验证开启状态               |
 | `/api/2fa/setup`         | `{}`                                                | 生成 TOTP 密钥与 `otpauth://` 绑定链接             |
@@ -251,7 +252,13 @@ curl -X POST 'https://img.example.com/api/upload' \
 | `/api/tokens/list`       | `{}`                                                | 查询上传凭证、绑定存储与过期时间                   |
 | `/api/tokens/create`     | `{"name":"PicGo","storage_id":"","expires_days":0}` | 创建上传凭证（仅返回一次明文）                     |
 | `/api/tokens/revoke`     | `{"id":"..."}`                                      | 撤销上传凭证                                       |
-| `/api/settings`          | `{"trash_retention_days":30,"dedupe_mode":"off","strip_exif":true,"image_cache_seconds":300,"hotlink_allowlist":"","custom_copy_template":"..."}` | 读取或更新服务端策略 |
+| `/api/users/list`        | `{}`                                                | 列出全部账号、角色、启用状态与权限                 |
+| `/api/users/create`      | `{"username":"editor","password":"...","role":"user","permissions":["images","upload"]}` | 创建用户；`role` 为 `admin` 时拥有全部权限 |
+| `/api/users/enabled`     | `{"username":"editor","enabled":false}`             | 停用或启用账号；不能停用最后一位管理员             |
+| `/api/users/password`    | `{"username":"editor","password":"..."}`            | 重置指定用户密码并使其现有会话失效                 |
+| `/api/users/permissions` | `{"username":"editor","role":"user","permissions":["images"]}` | 分配角色与权限；不能取消最后一位管理员角色 |
+| `/api/users/delete`      | `{"username":"editor"}`                             | 删除用户；不能删除最后一位管理员                   |
+| `/api/settings`          | `{"trash_retention_days":30,"dedupe_mode":"off","strip_exif":true,"image_cache_seconds":300,"hotlink_allowlist":"","custom_copy_template":"..."}` | 读取或更新服务端策略（写入需要站点设置权限） |
 | `/api/stats/overview`    | `{"days":30}`                                       | 获取 7/30/90 天上传与访问趋势、分布、热门排行与来源统计 |
 | `/api/skins/list`        | `{}`                                                | 查询已安装的自定义主题 / 主题包列表                |
 | `/api/skins/save`        | `{"id":"","name":"极光毛玻璃","layout":"topbar","surface_style":"glass",...}` | 创建或更新自定义主题 / 保存主题选项 |
