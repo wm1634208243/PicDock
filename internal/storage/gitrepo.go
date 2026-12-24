@@ -196,25 +196,36 @@ func (b *Backend) gitGetMeta(ctx context.Context, key string) (gitFileMeta, bool
 	return meta, true, nil
 }
 
-func (b *Backend) gitPut(ctx context.Context, key string, r io.Reader, size int64) error {
-	limit := int64(maxGitHubFileSize)
+func (b *Backend) gitFileLimit() int64 {
 	if b.kind == "gitee" {
-		limit = maxGiteeFileSize
+		return maxGiteeFileSize
 	}
+	return maxGitHubFileSize
+}
+
+func gitSizeLimitError(kind string, limit int64) error {
+	return fmt.Errorf("file exceeds %s API size limit (%d MB)", kind, limit>>20)
+}
+
+func (b *Backend) gitPut(ctx context.Context, key string, r io.Reader, size int64) error {
+	limit := b.gitFileLimit()
 	if size > limit {
-		return fmt.Errorf("file exceeds %s API size limit (%d MB)", b.kind, limit>>20)
+		return gitSizeLimitError(b.kind, limit)
 	}
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return err
 	}
 	if int64(len(data)) > limit {
-		return fmt.Errorf("file exceeds %s API size limit (%d MB)", b.kind, limit>>20)
+		return gitSizeLimitError(b.kind, limit)
 	}
 
 	unlock := lockGitRepo(b.gitLockKey())
 	defer unlock()
+	return b.gitPutLocked(ctx, key, data)
+}
 
+func (b *Backend) gitPutLocked(ctx context.Context, key string, data []byte) error {
 	encoded := base64.StdEncoding.EncodeToString(data)
 	for attempt := 0; attempt < 2; attempt++ {
 		meta, exists, err := b.gitGetMeta(ctx, key)
@@ -393,7 +404,11 @@ type GitCompactResult struct {
 
 func (b *Backend) gitRepoAPIURL() string {
 	owner, repo := b.gitRepo()
-	return fmt.Sprintf("%s/repos/%s/%s", b.gitOrigin(), url.PathEscape(owner), url.PathEscape(repo))
+	escapedRepo := url.PathEscape(owner) + "/" + url.PathEscape(repo)
+	if b.kind == "gitee" {
+		return fmt.Sprintf("%s/api/v5/repos/%s", b.gitOrigin(), escapedRepo)
+	}
+	return fmt.Sprintf("%s/repos/%s", b.gitOrigin(), escapedRepo)
 }
 
 func (b *Backend) gitJSON(ctx context.Context, method, endpoint string, payload any, out any) (int, []byte, error) {
@@ -419,7 +434,7 @@ func (b *Backend) gitJSON(ctx context.Context, method, endpoint string, payload 
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}

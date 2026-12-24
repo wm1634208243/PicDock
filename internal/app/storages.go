@@ -537,6 +537,9 @@ const defaultMigrateConcurrency = 4
 var migrateImageHook func()
 
 func (s *Server) migrateImageBatch(ctx context.Context, ids []string, srcID, dstID string, src, dst *storage.Backend, dstConfig storage.Config) (migrated, failed int, firstErr error) {
+	if dst.Kind() == "github" || dst.Kind() == "gitee" {
+		return s.migrateGitImageBatch(ctx, ids, srcID, dstID, src, dst, dstConfig)
+	}
 	var stop atomic.Bool
 	return forEachBounded(ctx, ids, defaultMigrateConcurrency, func(id string) error {
 		if stop.Load() {
@@ -555,6 +558,210 @@ func (s *Server) migrateImageBatch(ctx context.Context, ids []string, srcID, dst
 		}
 		return nil
 	})
+}
+
+type gitMigrateItem struct {
+	id      string
+	key     string
+	liveKey string
+	objects []storage.BatchObject
+	err     error
+}
+
+// migrateGitImageBatch downloads a migrate batch concurrently, then writes the
+// destination GitHub/Gitee repository in as few commits as practical. Source
+// objects stay in place until the destination commit and database switch succeed.
+func (s *Server) migrateGitImageBatch(ctx context.Context, ids []string, srcID, dstID string, src, dst *storage.Backend, dstConfig storage.Config) (migrated, failed int, firstErr error) {
+	items := make([]gitMigrateItem, len(ids))
+	var stop atomic.Bool
+	_, _, _ = forEachBounded(ctx, ids, defaultMigrateConcurrency, func(id string) error {
+		idx := indexOfID(ids, id)
+		if stop.Load() {
+			items[idx] = gitMigrateItem{id: id, err: problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")}
+			return items[idx].err
+		}
+		if migrateImageHook != nil {
+			migrateImageHook()
+		}
+		item := s.loadGitMigrateItem(ctx, id, srcID, dstID, src, dstConfig)
+		items[idx] = item
+		if item.err != nil {
+			slog.Error("image migration failed", "image_id", id, "from", srcID, "to", dstID, "error", item.err)
+			var api *apiError
+			if errors.As(item.err, &api) && api.code == "storage_quota_exceeded" {
+				stop.Store(true)
+			}
+			return item.err
+		}
+		return nil
+	})
+
+	var objects []storage.BatchObject
+	for _, item := range items {
+		if item.err != nil {
+			continue
+		}
+		objects = append(objects, item.objects...)
+	}
+	putFailed := dst.PutBatch(ctx, objects)
+
+	for _, item := range items {
+		if item.id == "" {
+			continue
+		}
+		if item.err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = item.err
+			}
+			continue
+		}
+		if err := gitMigratePutError(item, putFailed); err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = problem(502, "migration_write_failed", "写入目标存储失败，该图片未迁移。")
+			}
+			slog.Error("image migration failed", "image_id", item.id, "from", srcID, "to", dstID, "error", err)
+			continue
+		}
+		if err := s.finishMigratedImage(ctx, item.id, srcID, dstID, src, item.key, item.liveKey); err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+			slog.Error("image migration failed", "image_id", item.id, "from", srcID, "to", dstID, "error", err)
+			_ = dst.Delete(context.Background(), item.key)
+			if item.liveKey != "" {
+				_ = dst.Delete(context.Background(), item.liveKey)
+			}
+			continue
+		}
+		migrated++
+	}
+	return migrated, failed, firstErr
+}
+
+func indexOfID(ids []string, id string) int {
+	for i, candidate := range ids {
+		if candidate == id {
+			return i
+		}
+	}
+	return 0
+}
+
+func gitMigratePutError(item gitMigrateItem, failed map[string]error) error {
+	for _, obj := range item.objects {
+		if err := failed[obj.Key]; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) loadGitMigrateItem(ctx context.Context, id, srcID, dstID string, src *storage.Backend, dstConfig storage.Config) gitMigrateItem {
+	item := gitMigrateItem{id: id}
+	var storageID, mime, liveMime string
+	var size, liveSize int64
+	err := s.db.QueryRow(ctx, "SELECT storage_id, object_key, mime, size, live_video_key, live_video_mime, live_video_size FROM images WHERE id=$1 AND state='ready'", id).Scan(&storageID, &item.key, &mime, &size, &item.liveKey, &liveMime, &liveSize)
+	if errors.Is(err, pgx.ErrNoRows) || storageID != srcID {
+		return item
+	}
+	if err != nil {
+		item.err = err
+		return item
+	}
+	incomingBytes := size + liveSize
+	incomingObjects := int64(1)
+	if item.liveKey != "" {
+		incomingObjects = 2
+	}
+	reservation, err := s.db.Begin(ctx)
+	if err != nil {
+		item.err = err
+		return item
+	}
+	defer reservation.Rollback(ctx)
+	if err = s.enforceStorageQuotaTx(ctx, reservation, dstConfig, dstID, incomingBytes, incomingObjects); err != nil {
+		if errors.Is(err, errQuotaExceeded) {
+			item.err = problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")
+			return item
+		}
+		item.err = err
+		return item
+	}
+	if err = reservation.Commit(ctx); err != nil {
+		item.err = err
+		return item
+	}
+	data, err := readStorageObject(ctx, src, item.key, size)
+	if err != nil {
+		item.err = problem(502, "migration_read_failed", "从源存储读取图片失败，该图片未迁移。")
+		return item
+	}
+	item.objects = append(item.objects, storage.BatchObject{Key: item.key, Data: data, Size: int64(len(data))})
+	if item.liveKey != "" {
+		liveData, liveErr := readStorageObject(ctx, src, item.liveKey, liveSize)
+		if liveErr != nil {
+			item.err = problem(502, "migration_read_failed", "从源存储读取实况视频失败，该图片未迁移。")
+			item.objects = nil
+			return item
+		}
+		item.objects = append(item.objects, storage.BatchObject{Key: item.liveKey, Data: liveData, Size: int64(len(liveData))})
+	}
+	return item
+}
+
+func readStorageObject(ctx context.Context, b *storage.Backend, key string, size int64) ([]byte, error) {
+	reader, err := b.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	limit := size
+	if limit <= 0 {
+		limit = 512 << 20
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if size > 0 && int64(len(data)) > size {
+		return nil, errors.New("object larger than recorded size")
+	}
+	return data, nil
+}
+
+func (s *Server) finishMigratedImage(ctx context.Context, id, srcID, dstID string, src *storage.Backend, key, liveKey string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var storageID string
+	err = tx.QueryRow(ctx, "SELECT storage_id FROM images WHERE id=$1 AND state='ready' FOR UPDATE", id).Scan(&storageID)
+	if errors.Is(err, pgx.ErrNoRows) || storageID != srcID {
+		return tx.Commit(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE images SET storage_id=$1 WHERE id=$2", dstID, id); err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.forgetImage(id)
+	if delErr := src.Delete(ctx, key); delErr != nil {
+		slog.Warn("source cleanup after migration failed", "image_id", id, "storage_id", srcID, "error", delErr)
+	}
+	if liveKey != "" {
+		if delErr := src.Delete(ctx, liveKey); delErr != nil {
+			slog.Warn("source live video cleanup after migration failed", "image_id", id, "storage_id", srcID, "error", delErr)
+		}
+	}
+	return nil
 }
 
 func forEachBounded(ctx context.Context, ids []string, limit int, fn func(string) error) (ok, failed int, firstErr error) {

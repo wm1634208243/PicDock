@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -180,6 +181,10 @@ func New(kind, root string, c Config) (*Backend, error) {
 	return b, nil
 }
 
+func (b *Backend) Kind() string {
+	return b.kind
+}
+
 func (b *Backend) objectKey(key string) string {
 	prefix := strings.Trim(b.config.Prefix, "/")
 	if prefix == "" {
@@ -217,6 +222,48 @@ func (b *Backend) Put(ctx context.Context, key string, r io.Reader, size int64, 
 		return b.gitPut(ctx, key, r, size)
 	}
 	return errors.New("unsupported storage")
+}
+
+// BatchObject is one file in a multi-object write.
+type BatchObject struct {
+	Key  string
+	Data []byte
+	Size int64
+}
+
+// PutBatch writes objects to the backend. GitHub and Gitee destinations pack
+// as many files as practical into each commit; other backends write each
+// object independently. The returned map contains an error for every key
+// that was not stored.
+func (b *Backend) PutBatch(ctx context.Context, objects []BatchObject) map[string]error {
+	failed := map[string]error{}
+	if len(objects) == 0 {
+		return failed
+	}
+	if isGitKind(b.kind) {
+		prefixed := make([]BatchObject, len(objects))
+		for i, obj := range objects {
+			prefixed[i] = obj
+			prefixed[i].Key = b.objectKey(obj.Key)
+		}
+		inner := b.gitPutBatch(ctx, prefixed)
+		for _, obj := range objects {
+			if err := inner[b.objectKey(obj.Key)]; err != nil {
+				failed[obj.Key] = err
+			}
+		}
+		return failed
+	}
+	for _, obj := range objects {
+		size := obj.Size
+		if size <= 0 {
+			size = int64(len(obj.Data))
+		}
+		if err := b.Put(ctx, obj.Key, bytes.NewReader(obj.Data), size, ""); err != nil {
+			failed[obj.Key] = err
+		}
+	}
+	return failed
 }
 
 func (b *Backend) Open(ctx context.Context, key string) (io.ReadCloser, error) {

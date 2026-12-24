@@ -27,7 +27,7 @@
 - **分享、批量操作与 ZIP 下载**：支持直链、Markdown、HTML `<img>`、BBCode 及自定义模板；上传后可选「全部自动复制 / 仅单张复制 / 关闭」，支持批量复制、批量移动相册及**批量打包 ZIP 下载**（零压缩流式打包，自动附带实况伴生视频）。
 - **数据统计看板**：内存聚合 + 30 秒异步批量刷盘（零热路径 DB 写入，自动保留 90 天，自动排除后台自身预览），可视化展示 7/30/90 天上传与访问趋势、格式与存储分布、热门外链 Top 10、最大体积文件及防盗链来源统计。
 - **回收站**：删除先移入回收站（对外直链立即返回 404，后台缩略图私密缓存），可自定义自动清空周期（永不 / 1–365 天），支持恢复、批量彻底删除与清空回收站（从存储物理删除文件）。
-- **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS 以及 **GitHub / Gitee 仓库**；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、**跨存储批量迁移**（每批最多并发 4 张），并提供**可选额度保护**（适用于 Cloudflare R2 等按免费额度计费的服务）。
+- **多存储管理**：支持本地磁盘、MinIO、Amazon S3 / S3 兼容服务、阿里云 OSS 以及 **GitHub / Gitee 仓库**；支持编辑域名与凭证（留空保留原密钥）、保存前测试连接、一键复制 Storage ID、准确统计活跃/回收站数量与占用空间、**跨存储批量迁移**（每批最多并发 4 张；迁入 GitHub / Gitee 时同一批文件会合并为尽量少的提交），并提供**可选额度保护**（适用于 Cloudflare R2 等按免费额度计费的服务）。
 - **上传凭证 & PicGo**：独立上传凭证支持绑定默认存储和设置有效期；管理后台「接入指南」支持**一键下载 `picgo-plugin-picdock.zip`**（内附预填当前站点 `PUBLIC_URL` 的说明），并内置 **API 参考与主题/皮肤包开发文档**（支持中英文切换、代码块复制与 `cURL / JS / Python` 上传示例）。
 - **5 套原创皮肤 + 自定义后台皮肤包**：默认启用 **晴岚（macOS 液态玻璃质感）**，内置**晴岚、杂志、玄夜、靛序、胶片** 5 套风格鲜明的原创皮肤及跟随系统；右上角面板随时切换皮肤、导航布局（**侧栏 / 顶栏**）、视图、缩放和填充方式。内置**无遮罩侧边停靠主题工坊**（支持左右停靠切换与收起全屏预览，实时调整布局、字体、密度、扁平/描边/阴影/毛玻璃质感、**独立结构维度** `gallery_layout` 图库结构 / `nav_style` 导航形态 / `control_shape` 控件形态、核心配色、背景壁纸与安全 CSS）、声明式 `config_schema` 主题选项、**`.zip` / `.json` 皮肤包上传与导出**（`picdock-theme.json`、`theme.css`、`preview.png`、壁纸与 `.woff2` 字体，资源存放于 `UPLOAD_DIR/.themes/<id>`）及 GitHub HTTPS 远程安装，不执行第三方 JS。
 - **公开画廊 & 可插拔 SPA 主题包**：管理后台固定锁定在 **`/admin/`**（安全隔离），公开画廊运行在 **`/`**（默认关闭，关闭时自动跳转至 `/admin/`；开启后支持「仅公开标记的相册」或「全部非回收站图片」）。支持上传包含 `picdock-spa-theme.json` 与编译后 `dist/` 的完整 SPA 主题包（React/Vue/Svelte/原生 JS 均可），支持 GitHub 仓库最新 Release 自动安装、`managed`/`raw`/`redirect` 三种配置模式、HTML 占位符注入（`window.__PICDOCK_SITE__` / `window.__PICDOCK_THEME_CONFIG__`），并内置默认响应式画廊与 `.zip` 模板。详见 [主题与皮肤包开发文档](docs/theme-development.md)。
@@ -100,8 +100,8 @@ Compose 包含一次性的 `permissions` 服务，为本地上传目录设置容
 | Amazon S3   | 可留空                                    | 如 `ap-southeast-1` | Bucket、Access Key、Secret Key                        |
 | S3 兼容服务 | 服务提供的 HTTP(S) Endpoint               | 按服务要求填写      | 可启用 path-style                                     |
 | 阿里云 OSS  | 如 `https://oss-cn-hangzhou.aliyuncs.com` | 可留空              | Bucket、AccessKey ID、AccessKey Secret                |
-| GitHub 仓库 | 可留空（默认 `https://api.github.com`）   | 分支（默认 `main`） | `owner/repo` 与 Personal Access Token（建议单文件 ≤25 MB） |
-| Gitee 仓库  | 可留空（默认 `https://gitee.com`）        | 分支（默认 `main`） | `owner/repo` 与私人令牌（建议单文件 ≤10 MB）          |
+| GitHub 仓库 | 可留空（默认 `https://api.github.com`）   | 分支（默认 `main`） | `owner/repo` 与 Personal Access Token（建议单文件 ≤25 MB）。单张上传仍走 Contents API，一次提交一个文件；迁移时用 Git Data API（blob / tree / commit / ref）把同一批文件写入尽量少的提交 |
+| Gitee 仓库  | 可留空（默认 `https://gitee.com`）        | 分支（默认 `main`） | `owner/repo` 与私人令牌（建议单文件 ≤10 MB）。单张上传仍走 Contents API；迁移时用 `POST /repos/{owner}/{repo}/commits` 的 `actions` 一次提交多个文件。Gitee 不提供 Git Data 写入接口 |
 
 Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部的目录，例如 `images/blog`。
 
@@ -111,7 +111,7 @@ Endpoint 填写协议和主机，可包含端口。路径前缀是 Bucket 内部
 
 每张图片的直链格式为 `PUBLIC_URL/i/<uuid>.<extension>`。网页和 PicGo 使用同一格式。切换默认存储后，已有图片继续从各自所属的存储读取。
 
-已保存的存储支持在线编辑名称、公开访问域名、Endpoint、Region 和密钥（留空保留原密钥），也支持保存前测试连接。已有图片的存储会锁定 Bucket 与路径前缀以保护历史直链。需要更换存储后端时，可在存储卡片点击「迁移」将图片分批迁移至目标存储，清空后再移除旧实例。每批默认最多 20 张，服务端同时迁移其中最多 4 张；单张图片的实况视频仍随该图片顺序复制。只有目标写入和数据库切换都成功后才会删除源文件。某张失败不会回滚已经完成的其他图片，接口会返回 `migrated`、`remaining` 与 `failed`。
+已保存的存储支持在线编辑名称、公开访问域名、Endpoint、Region 和密钥（留空保留原密钥），也支持保存前测试连接。已有图片的存储会锁定 Bucket 与路径前缀以保护历史直链。需要更换存储后端时，可在存储卡片点击「迁移」将图片分批迁移至目标存储，清空后再移除旧实例。每批默认最多 20 张，服务端同时迁移其中最多 4 张；单张图片的实况视频仍随该图片顺序复制。迁入 GitHub 或 Gitee 时，同一迁移批次里通过大小检查的文件会尽量写入一次提交：默认一批最多 20 张图，实况视频作为额外文件计入同一次提交。GitHub 超过 95 MB、Gitee 超过 50 MB 的文件会单独失败，同批其余文件仍可提交。GitHub 按文件创建 blob，某个 blob 失败只影响该文件；Gitee 的批量提交接口是整次请求原子的，接口拒绝时该次提交中的文件会一起失败。同一仓库的写入仍串行，避免并发提交互相覆盖。只有目标提交和数据库切换都成功后才会删除源文件。某张失败不会回滚已经完成的其他图片，接口会返回 `migrated`、`remaining` 与 `failed`。
 
 ### 使用 Compose 自带的 MinIO
 
