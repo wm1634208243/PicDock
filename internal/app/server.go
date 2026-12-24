@@ -107,7 +107,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 2), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage), imageCacheSeconds: 300}
+	s := &Server{cfg: cfg, db: pool, loginAttempts: map[string]attempt{}, uploadSlots: make(chan struct{}, 4), thumbnailSlots: make(chan struct{}, 5), imageCache: make(map[string]*list.Element), imageCacheOrder: list.New(), storageCache: make(map[string]cachedStorage), imageCacheSeconds: 300}
 	block, err := aes.NewCipher(cfg.EncryptionKey)
 	if err == nil {
 		s.cipher, err = cipher.NewGCM(block)
