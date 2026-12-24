@@ -19,7 +19,24 @@ const KEYS = {
   autoCopyFormat: "picdock-auto-copy-format",
   autoWebP: "picdock-auto-webp",
   webpQuality: "picdock-webp-quality",
+  pageSize: "picdock-page-size",
 };
+
+export const GALLERY_PAGE_SIZE_OPTIONS = [12, 24, 48, 96];
+export const DEFAULT_GALLERY_PAGE_SIZE = 24;
+export const MIN_GALLERY_PAGE_SIZE = 1;
+export const MAX_GALLERY_PAGE_SIZE = 100;
+
+export function normalizeGalleryPageSize(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_GALLERY_PAGE_SIZE;
+  const rounded = Math.round(n);
+  if (GALLERY_PAGE_SIZE_OPTIONS.includes(rounded)) return rounded;
+  if (rounded < MIN_GALLERY_PAGE_SIZE || rounded > MAX_GALLERY_PAGE_SIZE) {
+    return DEFAULT_GALLERY_PAGE_SIZE;
+  }
+  return rounded;
+}
 
 export const SKIN_IDS = ["magazine", "soft", "dark", "dense", "photo"];
 
@@ -969,6 +986,7 @@ const storedView = read(KEYS.viewMode, "grid");
 const storedFit = read(KEYS.gridFit, "cover");
 const storedCopyMode = read(KEYS.autoCopyMode, "all");
 const storedCopyFormat = read(KEYS.autoCopyFormat, "url");
+const storedPageSize = read(KEYS.pageSize, String(DEFAULT_GALLERY_PAGE_SIZE));
 
 const VALID_GALLERY_LAYOUTS = ["grid", "editorial", "hero", "mosaic", "rows"];
 const VALID_NAV_STYLES = ["default", "floating", "slim", "editorial"];
@@ -1000,9 +1018,16 @@ export const prefs = reactive({
     Number.isFinite(storedQuality) && storedQuality >= 50 && storedQuality <= 95
       ? storedQuality
       : 82,
+  pageSize: normalizeGalleryPageSize(storedPageSize),
 });
 
 export function setPref(key, value) {
+  if (key === "pageSize") {
+    const next = normalizeGalleryPageSize(value);
+    prefs.pageSize = next;
+    write(KEYS.pageSize, next);
+    return;
+  }
   prefs[key] = value;
   if (key === "layoutOverride") {
     if (value) {

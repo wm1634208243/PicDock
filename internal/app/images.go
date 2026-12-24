@@ -33,6 +33,25 @@ import (
 
 const maxThumbnailPixels = 25_000_000
 
+const (
+	defaultImagePageSize = 24
+	minImagePageSize     = 1
+	maxImagePageSize     = 100
+)
+
+func normalizeImagePageSize(n int) int {
+	if n == 0 {
+		return defaultImagePageSize
+	}
+	if n < minImagePageSize {
+		return minImagePageSize
+	}
+	if n > maxImagePageSize {
+		return maxImagePageSize
+	}
+	return n
+}
+
 type imageView struct {
 	ID            string     `json:"id"`
 	Filename      string     `json:"filename"`
@@ -481,6 +500,7 @@ func markdownAlt(name string) string {
 func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
 		Page      int    `json:"page"`
+		PageSize  int    `json:"page_size"`
 		Search    string `json:"search"`
 		StorageID string `json:"storage_id"`
 		AlbumID   string `json:"album_id"`
@@ -498,6 +518,7 @@ func (s *Server) listImages(w http.ResponseWriter, r *http.Request) error {
 	if req.Page > 100000 {
 		return problem(400, "invalid_page", "页码超出范围")
 	}
+	pageSize := normalizeImagePageSize(req.PageSize)
 	if req.StorageID != "" {
 		if err := parseID(req.StorageID); err != nil {
 			return err
@@ -571,7 +592,7 @@ SELECT i.id, i.filename, i.alt, i.tags, i.album_id, a.name, i.storage_id, s.name
        i.mime, i.extension, i.size, i.width, i.height, i.sha256, i.live_video_key, i.live_video_size, i.created_at, i.deleted_at
 FROM images i
 JOIN storages s ON s.id = i.storage_id
-LEFT JOIN albums a ON a.id = i.album_id`+filter+orderBy+` LIMIT 24 OFFSET $`+strconv.Itoa(len(args)+1), append(args, (req.Page-1)*24)...)
+LEFT JOIN albums a ON a.id = i.album_id`+filter+orderBy+` LIMIT $`+strconv.Itoa(len(args)+1)+` OFFSET $`+strconv.Itoa(len(args)+2), append(args, pageSize, (req.Page-1)*pageSize)...)
 	if err != nil {
 		return err
 	}
@@ -588,7 +609,7 @@ LEFT JOIN albums a ON a.id = i.album_id`+filter+orderBy+` LIMIT 24 OFFSET $`+str
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return respond(w, 200, map[string]any{"items": list, "total": total, "page": req.Page, "page_size": 24})
+	return respond(w, 200, map[string]any{"items": list, "total": total, "page": req.Page, "page_size": pageSize})
 }
 
 func (s *Server) updateImage(w http.ResponseWriter, r *http.Request) error {

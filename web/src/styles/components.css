@@ -1037,6 +1037,19 @@
   gap: 8px;
 }
 
+.pagination-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.pagination-size .select {
+  width: auto;
+  min-width: 68px;
+}
+
 /* Info Banner */
 .notice-banner {
   padding: 12px 14px;

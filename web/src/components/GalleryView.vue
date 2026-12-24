@@ -28,7 +28,7 @@ import {
   tryCopy,
   uploadWithProgress,
 } from "../lib/api.js";
-import { prefs, setPref } from "../lib/prefs.js";
+import { GALLERY_PAGE_SIZE_OPTIONS, prefs, setPref } from "../lib/prefs.js";
 
 const props = defineProps({
   storages: { type: Array, required: true },
@@ -97,7 +97,9 @@ const totalActiveBytes = computed(() =>
 const pageBytes = computed(() =>
   images.value.reduce((sum, img) => sum + (img.size || 0), 0),
 );
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / 24)));
+const pageSize = computed(() => prefs.pageSize);
+const pageSizeOptions = GALLERY_PAGE_SIZE_OPTIONS;
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 const allSelected = computed(
   () =>
     images.value.length > 0 &&
@@ -125,6 +127,7 @@ async function load() {
   try {
     const data = await api("images/list", {
       page: page.value,
+      page_size: pageSize.value,
       search: search.value,
       storage_id: filterStorage.value,
       album_id: filterAlbum.value,
@@ -133,6 +136,12 @@ async function load() {
     });
     images.value = data.items;
     total.value = data.total;
+    const pages = Math.max(1, Math.ceil((data.total || 0) / pageSize.value));
+    if (page.value > pages) {
+      page.value = pages;
+      await load();
+      return;
+    }
     selectedIds.value = selectedIds.value.filter((id) =>
       data.items.some((i) => i.id === id),
     );
@@ -176,6 +185,12 @@ function resetFilters() {
   filterAlbum.value = "";
   filterFormat.value = "";
   sort.value = "newest";
+  page.value = 1;
+  load();
+}
+
+function onPageSizeChange(event) {
+  setPref("pageSize", Number(event.target.value));
   page.value = 1;
   load();
 }
@@ -907,6 +922,19 @@ onUnmounted(() => {
   <div v-if="canManage && total > 0" class="pagination">
     <span>第 {{ page }} / {{ totalPages }} 页 · 共 {{ total }} 张图片</span>
     <div class="pagination-btns">
+      <label class="pagination-size">
+        <span>每页</span>
+        <select
+          class="select select-sm"
+          :value="pageSize"
+          aria-label="每页显示数量"
+          :disabled="loading"
+          @change="onPageSizeChange"
+        >
+          <option v-for="n in pageSizeOptions" :key="n" :value="n">{{ n }}</option>
+        </select>
+        <span>张</span>
+      </label>
       <button type="button" class="btn-icon" aria-label="上一页" :disabled="page <= 1 || loading" @click="page--; load()">
         <ChevronLeft :size="18" />
       </button>

@@ -966,3 +966,49 @@ func TestCompactStorageHistoryEndpoint(t *testing.T) {
 		t.Fatalf("unexpected second compact response: %v", second)
 	}
 }
+
+func uniquePNG(t *testing.T, mark byte) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 20, 10))
+	img.Set(0, 0, color.RGBA{R: mark, G: mark / 2, B: 255 - mark, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestListImagesPageSize(t *testing.T) {
+	_, server := testServer(t)
+	client := server.Client()
+	cookie := loginTest(t, server)
+	for i := 1; i <= 5; i++ {
+		uploadTest(t, server, cookie, "", "", uniquePNG(t, byte(i*20)), 201)
+	}
+
+	listed := requestJSON(t, client, server.URL, "images/list", map[string]any{"page": 1}, cookie, 200)["data"].(map[string]any)
+	if listed["page_size"].(float64) != 24 {
+		t.Fatalf("default page_size=%v", listed["page_size"])
+	}
+	if listed["total"].(float64) != 5 || len(listed["items"].([]any)) != 5 {
+		t.Fatalf("expected 5 images on the default page, got %v", listed)
+	}
+
+	page1 := requestJSON(t, client, server.URL, "images/list", map[string]any{"page": 1, "page_size": 2}, cookie, 200)["data"].(map[string]any)
+	if page1["page_size"].(float64) != 2 || len(page1["items"].([]any)) != 2 || page1["total"].(float64) != 5 {
+		t.Fatalf("page_size=2 first page: %v", page1)
+	}
+	page3 := requestJSON(t, client, server.URL, "images/list", map[string]any{"page": 3, "page_size": 2}, cookie, 200)["data"].(map[string]any)
+	if len(page3["items"].([]any)) != 1 {
+		t.Fatalf("page_size=2 last page: %v", page3)
+	}
+
+	clampedLow := requestJSON(t, client, server.URL, "images/list", map[string]any{"page": 1, "page_size": -4}, cookie, 200)["data"].(map[string]any)
+	if clampedLow["page_size"].(float64) != 1 || len(clampedLow["items"].([]any)) != 1 {
+		t.Fatalf("negative page_size should clamp to 1, got %v", clampedLow)
+	}
+	clampedHigh := requestJSON(t, client, server.URL, "images/list", map[string]any{"page": 1, "page_size": 250}, cookie, 200)["data"].(map[string]any)
+	if clampedHigh["page_size"].(float64) != 100 || len(clampedHigh["items"].([]any)) != 5 {
+		t.Fatalf("oversized page_size should clamp to 100, got %v", clampedHigh)
+	}
+}

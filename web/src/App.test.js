@@ -1073,4 +1073,38 @@ describe("PicDock admin UI", () => {
     expect(wrapper.text()).toContain("已迁移 4 张，1 张失败，请检查后重试");
     wrapper.unmount();
   });
+
+  test("lets the gallery choose page size, persist it, and request that size", async () => {
+    const requests = [];
+    mockApi(
+      signedInHandlers({
+        "images/list": (body) => {
+          requests.push(body);
+          const size = Number(body.page_size) || 24;
+          return success({
+            items: [sampleImage],
+            total: 50,
+            page: body.page || 1,
+            page_size: size,
+          });
+        },
+      }),
+    );
+    const wrapper = await mountApp();
+    expect(wrapper.get("select[aria-label='每页显示数量']").element.value).toBe("24");
+    expect(requests.at(-1).page_size).toBe(24);
+    expect(wrapper.text()).toContain("第 1 / 3 页");
+
+    await wrapper.get("select[aria-label='每页显示数量']").setValue("12");
+    await flushPromises();
+    expect(window.localStorage.getItem("picdock-page-size")).toBe("12");
+    expect(requests.at(-1)).toMatchObject({ page: 1, page_size: 12 });
+    expect(wrapper.text()).toContain("第 1 / 5 页");
+
+    wrapper.unmount();
+    const remounted = await mountApp();
+    expect(remounted.get("select[aria-label='每页显示数量']").element.value).toBe("12");
+    expect(requests.at(-1).page_size).toBe(12);
+    remounted.unmount();
+  });
 });
