@@ -366,6 +366,15 @@ async function runMigrate() {
         limit: 20,
       });
       migrateDone.value += res.migrated;
+      if (res.failed > 0) {
+        emit(
+          "notify",
+          `已迁移 ${migrateDone.value} 张，${res.failed} 张失败，请检查后重试`,
+          true,
+        );
+        emit("refresh");
+        break;
+      }
       if (res.remaining === 0 || res.migrated === 0) {
         emit("notify", `迁移完成，共移动 ${migrateDone.value} 张图片`);
         migrateSource.value = null;
@@ -876,7 +885,7 @@ function storageAccessText(storage) {
       </div>
       <div class="modal-body">
         <p class="muted" style="font-size: 13px">
-          将把源存储中的 {{ migrateTotal }} 张图片（含回收站）逐批复制到目标存储，校验并切换元数据后再清理源文件。对外直链保持不变。
+          将把源存储中的 {{ migrateTotal }} 张图片（含回收站）逐批复制到目标存储。每批最多同时迁移 4 张，单张图片会在目标写入并切换元数据成功后再清理源文件。对外直链保持不变。
         </p>
         <label class="field">
           <span class="field-label">目标存储</span>

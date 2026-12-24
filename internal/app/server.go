@@ -33,18 +33,18 @@ var schema string
 const AppVersion = "1.8.0"
 
 type Server struct {
-	cfg              Config
-	db               *pgxpool.Pool
-	cipher           cipher.AEAD
-	loginMu          sync.Mutex
-	loginAttempts    map[string]attempt
-	uploadSlots      chan struct{}
-	thumbnailSlots   chan struct{}
-	imageCacheMu     sync.Mutex
-	imageCache       map[string]*list.Element
-	imageCacheOrder  *list.List
-	storageCacheMu   sync.RWMutex
-	storageCache     map[string]cachedStorage
+	cfg               Config
+	db                *pgxpool.Pool
+	cipher            cipher.AEAD
+	loginMu           sync.Mutex
+	loginAttempts     map[string]attempt
+	uploadSlots       chan struct{}
+	thumbnailSlots    chan struct{}
+	imageCacheMu      sync.Mutex
+	imageCache        map[string]*list.Element
+	imageCacheOrder   *list.List
+	storageCacheMu    sync.RWMutex
+	storageCache      map[string]cachedStorage
 	settingsCacheMu   sync.RWMutex
 	settingsLoaded    bool
 	settingsExpires   time.Time
@@ -94,7 +94,16 @@ func problem(status int, code, message string) error { return &apiError{status, 
 type handler func(http.ResponseWriter, *http.Request) error
 
 func New(ctx context.Context, cfg Config) (*Server, error) {
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	// Parallel migrate holds one connection per in-flight image for the row lock,
+	// and each worker may briefly need a second connection for quota reservation.
+	if poolCfg.MaxConns < 16 {
+		poolCfg.MaxConns = 16
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return nil, err
 	}

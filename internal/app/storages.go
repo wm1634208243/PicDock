@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -516,19 +518,82 @@ func (s *Server) migrateStorage(w http.ResponseWriter, r *http.Request) error {
 		ids = append(ids, id)
 	}
 	rows.Close()
-	migrated := 0
-	for _, id := range ids {
-		if err := s.migrateOneImage(r.Context(), id, req.SourceID, req.TargetID, srcBackend, dstBackend, dstRecord.Config); err != nil {
-			slog.Error("image migration failed", "image_id", id, "from", req.SourceID, "to", req.TargetID, "error", err)
-			return err
-		}
-		migrated++
-	}
+	migrated, failed, firstErr := s.migrateImageBatch(r.Context(), ids, req.SourceID, req.TargetID, srcBackend, dstBackend, dstRecord.Config)
 	var remaining int64
 	if err := s.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM images WHERE storage_id=$1 AND state='ready'", req.SourceID).Scan(&remaining); err != nil {
 		return err
 	}
-	return respond(w, 200, map[string]any{"migrated": migrated, "remaining": remaining})
+	if failed > 0 && migrated == 0 {
+		return firstErr
+	}
+	return respond(w, 200, map[string]any{"migrated": migrated, "remaining": remaining, "failed": failed})
+}
+
+// defaultMigrateConcurrency bounds how many images a migrate request copies at once
+// so the process does not open unlimited storage connections.
+const defaultMigrateConcurrency = 4
+
+// migrateImageHook is set by tests to observe in-flight migrate work.
+var migrateImageHook func()
+
+func (s *Server) migrateImageBatch(ctx context.Context, ids []string, srcID, dstID string, src, dst *storage.Backend, dstConfig storage.Config) (migrated, failed int, firstErr error) {
+	var stop atomic.Bool
+	return forEachBounded(ctx, ids, defaultMigrateConcurrency, func(id string) error {
+		if stop.Load() {
+			return problem(413, "storage_quota_exceeded", "已达到目标存储额度保护上限，迁移已停止。")
+		}
+		if migrateImageHook != nil {
+			migrateImageHook()
+		}
+		if err := s.migrateOneImage(ctx, id, srcID, dstID, src, dst, dstConfig); err != nil {
+			slog.Error("image migration failed", "image_id", id, "from", srcID, "to", dstID, "error", err)
+			var api *apiError
+			if errors.As(err, &api) && api.code == "storage_quota_exceeded" {
+				stop.Store(true)
+			}
+			return err
+		}
+		return nil
+	})
+}
+
+func forEachBounded(ctx context.Context, ids []string, limit int, fn func(string) error) (ok, failed int, firstErr error) {
+	if limit < 1 {
+		limit = 1
+	}
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return ok, failed, firstErr
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := fn(id); err != nil {
+				mu.Lock()
+				failed++
+				if firstErr == nil {
+					firstErr = err
+				}
+				mu.Unlock()
+				return
+			}
+			mu.Lock()
+			ok++
+			mu.Unlock()
+		}(id)
+	}
+	wg.Wait()
+	return ok, failed, firstErr
 }
 
 func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, src, dst *storage.Backend, dstConfig storage.Config) error {
@@ -567,26 +632,26 @@ func (s *Server) migrateOneImage(ctx context.Context, id, srcID, dstID string, s
 	}
 	reader, err := src.Open(ctx, key)
 	if err != nil {
-		return problem(502, "migration_read_failed", "从源存储读取图片失败，迁移已中止。")
+		return problem(502, "migration_read_failed", "从源存储读取图片失败，该图片未迁移。")
 	}
 	putErr := dst.Put(ctx, key, reader, size, mime)
 	closeErr := reader.Close()
 	if errors.Join(putErr, closeErr) != nil {
 		_ = dst.Delete(context.Background(), key)
-		return problem(502, "migration_write_failed", "写入目标存储失败，迁移已中止。")
+		return problem(502, "migration_write_failed", "写入目标存储失败，该图片未迁移。")
 	}
 	if liveKey != "" {
 		liveReader, openErr := src.Open(ctx, liveKey)
 		if openErr != nil {
 			_ = dst.Delete(context.Background(), key)
-			return problem(502, "migration_read_failed", "从源存储读取实况视频失败，迁移已中止。")
+			return problem(502, "migration_read_failed", "从源存储读取实况视频失败，该图片未迁移。")
 		}
 		livePutErr := dst.Put(ctx, liveKey, liveReader, liveSize, liveMime)
 		liveCloseErr := liveReader.Close()
 		if errors.Join(livePutErr, liveCloseErr) != nil {
 			_ = dst.Delete(context.Background(), key)
 			_ = dst.Delete(context.Background(), liveKey)
-			return problem(502, "migration_write_failed", "写入目标存储实况视频失败，迁移已中止。")
+			return problem(502, "migration_write_failed", "写入目标存储实况视频失败，该图片未迁移。")
 		}
 	}
 	if _, err = tx.Exec(ctx, "UPDATE images SET storage_id=$1 WHERE id=$2", dstID, id); err != nil {

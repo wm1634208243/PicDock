@@ -1039,4 +1039,38 @@ describe("PicDock admin UI", () => {
     expect(createdPayload.priority).toBe(2);
     wrapper.unmount();
   });
+
+  test("stops migrate loop and reports partial failures", async () => {
+    const source = {
+      ...sampleStorage,
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Backup",
+      is_default: false,
+      image_count: 5,
+    };
+    let migrateCalls = 0;
+    mockApi(
+      signedInHandlers({
+        "storages/list": () => success([sampleStorage, source]),
+        "storages/migrate": () => {
+          migrateCalls += 1;
+          return success({ migrated: 4, remaining: 1, failed: 1 });
+        },
+      }),
+    );
+    const wrapper = await mountApp();
+    await navButton(wrapper, "存储空间").trigger("click");
+    await flushPromises();
+    const migrateBtn = wrapper
+      .findAll("button")
+      .find((b) => b.text().includes("迁移"));
+    await migrateBtn.trigger("click");
+    const modal = wrapper.get("[aria-label='迁移图片']");
+    expect(modal.text()).toContain("每批最多同时迁移 4 张");
+    await modal.get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(migrateCalls).toBe(1);
+    expect(wrapper.text()).toContain("已迁移 4 张，1 张失败，请检查后重试");
+    wrapper.unmount();
+  });
 });
