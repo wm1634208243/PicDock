@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import {
   ChevronLeft,
   ChevronRight,
@@ -28,8 +28,9 @@ import {
 } from "@lucide/vue";
 import { api, buildCopyText, formatBytes, formatDate, tryCopy } from "../lib/api.js";
 
-const MIN_SCALE = 0.25;
+const MIN_SCALE = 0.05;
 const MAX_SCALE = 8;
+const MIN_FIT_SCALE = 0.01;
 
 const props = defineProps({
   image: { type: Object, default: null },
@@ -69,16 +70,21 @@ const modalRef = ref(null);
 const stageRef = ref(null);
 const imgRef = ref(null);
 
-// Lightbox transform & view state
+// Lightbox transform & view state. `scale` is pixel scale: 1 = 1 CSS px per image px.
 const scale = ref(1);
+const fitMode = ref(true);
 const panX = ref(0);
 const panY = ref(0);
 const rotation = ref(0);
-const stageBg = ref("checker"); // "checker" | "light" | "dark"
+const stageBg = ref("dark"); // "dark" | "light" | "checker"
 const panelHidden = ref(false);
 const isFullscreen = ref(false);
 const dragging = ref(false);
 const wheeling = ref(false);
+const naturalW = ref(0);
+const naturalH = ref(0);
+const stageInnerW = ref(0);
+const stageInnerH = ref(0);
 
 let longPressTimer = null;
 let wheelTimer = null;
@@ -99,6 +105,8 @@ let pinchStartScale = 1;
 let pinchStartMidX = 0;
 let pinchStartMidY = 0;
 let lastTapTime = 0;
+let panelHiddenBeforeFs = false;
+let resizeObserver = null;
 
 function clearLongPress() {
   if (longPressTimer) {
@@ -117,29 +125,34 @@ function clearWheelTimer() {
 function resetView() {
   clearWheelTimer();
   wheeling.value = false;
-  scale.value = 1;
-  panX.value = 0;
-  panY.value = 0;
   rotation.value = 0;
   dragging.value = false;
   dragPointerId = null;
+  applyFit();
 }
 
 watch(
   () => props.image,
   (img) => {
     clearLongPress();
-    resetView();
     imgError.value = false;
     imgLoaded.value = false;
     retryNonce.value = 0;
     livePlaying.value = false;
+    naturalW.value = img?.width || 0;
+    naturalH.value = img?.height || 0;
+    fitMode.value = true;
+    resetView();
     if (img) {
       form.filename = img.filename || "";
       form.alt = img.alt || "";
       form.tags = (img.tags || []).join(", ");
       form.album_id = img.album_id || "";
     }
+    nextTick(() => {
+      measureStage();
+      if (fitMode.value) applyFit();
+    });
   },
   { immediate: true },
 );
@@ -160,44 +173,111 @@ const placeholderThumbSrc = computed(() => {
   return props.image.thumbnail_url;
 });
 
-const zoomPercent = computed(() => Math.round(scale.value * 100));
+const zoomReadout = computed(() =>
+  fitMode.value ? "适应" : `${Math.round(scale.value * 100)}%`,
+);
+
+const mediaBoxStyle = computed(() => {
+  const w = naturalW.value || props.image?.width || 0;
+  const h = naturalH.value || props.image?.height || 0;
+  if (!w || !h) return {};
+  return {
+    width: `${w * scale.value}px`,
+    height: `${h * scale.value}px`,
+  };
+});
 
 const mediaTransformStyle = computed(() => {
   const parts = [];
   if (panX.value !== 0 || panY.value !== 0) {
     parts.push(`translate3d(${panX.value}px, ${panY.value}px, 0)`);
   }
-  if (scale.value !== 1) {
-    parts.push(`scale(${scale.value})`);
-  }
   if (rotation.value !== 0) {
     parts.push(`rotate(${rotation.value}deg)`);
   }
   return {
+    ...mediaBoxStyle.value,
     transform: parts.length ? parts.join(" ") : "none",
   };
 });
 
+const canPan = computed(() => {
+  const vis = visualSize();
+  return vis.w > stageInnerW.value + 1 || vis.h > stageInnerH.value + 1;
+});
+
 const stageBgLabel = computed(() => {
   if (stageBg.value === "light") return "浅色背景";
-  if (stageBg.value === "dark") return "深色背景";
-  return "棋盘格背景";
+  if (stageBg.value === "checker") return "棋盘格背景";
+  return "深色背景";
 });
 
 function clampScale(next) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(next.toFixed(4))));
 }
 
+function clampFitScale(next) {
+  return Math.min(MAX_SCALE, Math.max(MIN_FIT_SCALE, Number(Number(next).toFixed(4))));
+}
+
+function measureStage() {
+  const el = stageRef.value;
+  if (!el) return;
+  const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+  const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 24;
+  const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 24;
+  stageInnerW.value = Math.max(0, el.clientWidth - padX);
+  stageInnerH.value = Math.max(0, el.clientHeight - padY);
+}
+
+function orientedNatural() {
+  const rotated = Math.abs(rotation.value) % 180 === 90;
+  const w = naturalW.value || props.image?.width || 0;
+  const h = naturalH.value || props.image?.height || 0;
+  return rotated ? { w: h, h: w } : { w, h };
+}
+
+function visualSize() {
+  const { w, h } = orientedNatural();
+  return { w: w * scale.value, h: h * scale.value };
+}
+
+function computeFitScale() {
+  const { w, h } = orientedNatural();
+  if (!w || !h || stageInnerW.value < 8 || stageInnerH.value < 8) return 1;
+  return Math.min(1, stageInnerW.value / w, stageInnerH.value / h);
+}
+
+function clampPan() {
+  const vis = visualSize();
+  const maxX = Math.max(0, (vis.w - stageInnerW.value) / 2);
+  const maxY = Math.max(0, (vis.h - stageInnerH.value) / 2);
+  panX.value = Math.min(maxX, Math.max(-maxX, panX.value));
+  panY.value = Math.min(maxY, Math.max(-maxY, panY.value));
+}
+
+function applyFit() {
+  measureStage();
+  fitMode.value = true;
+  scale.value = clampFitScale(computeFitScale());
+  panX.value = 0;
+  panY.value = 0;
+}
+
+function applyActualSize() {
+  measureStage();
+  fitMode.value = false;
+  scale.value = 1;
+  panX.value = 0;
+  panY.value = 0;
+  clampPan();
+}
+
 function zoomBy(factor, clientX, clientY) {
   const prev = scale.value;
   const next = clampScale(prev * factor);
   if (next === prev) return;
-  if (next <= 1) {
-    scale.value = next;
-    panX.value = 0;
-    panY.value = 0;
-    return;
-  }
+  fitMode.value = false;
   if (
     typeof clientX === "number" &&
     typeof clientY === "number" &&
@@ -211,6 +291,7 @@ function zoomBy(factor, clientX, clientY) {
     panY.value = cy - (cy - panY.value) * ratio;
   }
   scale.value = next;
+  clampPan();
 }
 
 function zoomIn() {
@@ -221,47 +302,42 @@ function zoomOut() {
   zoomBy(1 / 1.25);
 }
 
-function toggleActualSize() {
-  if (scale.value > 1.02) {
-    scale.value = 1;
-    panX.value = 0;
-    panY.value = 0;
-    return;
-  }
-  const el = imgRef.value;
-  let target = 2;
-  if (el && el.naturalWidth > 0) {
-    const rect = el.getBoundingClientRect();
-    const rotated = Math.abs(rotation.value) % 180 === 90;
-    const displayedW = rotated ? rect.height : rect.width;
-    if (displayedW > 0) {
-      const ratio = el.naturalWidth / displayedW;
-      if (ratio > 1.08) {
-        target = clampScale(ratio);
-      }
-    }
-  }
-  scale.value = target;
-  panX.value = 0;
-  panY.value = 0;
+function toggleFitActual() {
+  if (fitMode.value) applyActualSize();
+  else applyFit();
 }
 
 function rotateCW() {
   rotation.value += 90;
+  if (fitMode.value) applyFit();
+  else clampPan();
 }
 
 function rotateCCW() {
   rotation.value -= 90;
+  if (fitMode.value) applyFit();
+  else clampPan();
 }
 
 function cycleStageBg() {
-  const order = ["checker", "light", "dark"];
+  const order = ["dark", "light", "checker"];
   const idx = order.indexOf(stageBg.value);
   stageBg.value = order[(idx + 1) % order.length];
 }
 
 function togglePanel() {
   panelHidden.value = !panelHidden.value;
+  nextTick(() => {
+    measureStage();
+    if (fitMode.value) applyFit();
+    else clampPan();
+  });
+}
+
+function onStageResize() {
+  measureStage();
+  if (fitMode.value) applyFit();
+  else clampPan();
 }
 
 async function toggleFullscreen() {
@@ -280,9 +356,21 @@ async function toggleFullscreen() {
 }
 
 function onFullscreenChange() {
-  isFullscreen.value =
+  const now =
     typeof document !== "undefined" &&
     Boolean(document.fullscreenElement && document.fullscreenElement === modalRef.value);
+  if (now && !isFullscreen.value) {
+    panelHiddenBeforeFs = panelHidden.value;
+    panelHidden.value = true;
+  } else if (!now && isFullscreen.value) {
+    panelHidden.value = panelHiddenBeforeFs;
+  }
+  isFullscreen.value = now;
+  nextTick(() => {
+    measureStage();
+    if (fitMode.value) applyFit();
+    else clampPan();
+  });
 }
 
 function onStageWheel(event) {
@@ -309,7 +397,7 @@ function onStageWheel(event) {
 
 function onStageDblClick(event) {
   if (event.target?.closest("button") || imgError.value) return;
-  toggleActualSize();
+  toggleFitActual();
 }
 
 function retryLoad() {
@@ -321,6 +409,14 @@ function retryLoad() {
 function onImgLoad() {
   imgLoaded.value = true;
   imgError.value = false;
+  const el = imgRef.value;
+  if (el?.naturalWidth) {
+    naturalW.value = el.naturalWidth;
+    naturalH.value = el.naturalHeight;
+  }
+  measureStage();
+  if (fitMode.value) applyFit();
+  else clampPan();
 }
 
 function onImgError() {
@@ -367,7 +463,7 @@ function onStagePointerDown(event) {
   // Touch interactions are handled by dedicated touch handlers (swipe & pinch)
   if (event.pointerType === "touch") {
     if (
-      scale.value <= 1 &&
+      !canPan.value &&
       props.image?.is_live &&
       props.image?.live_video_url &&
       !props.trashed
@@ -382,7 +478,7 @@ function onStagePointerDown(event) {
   }
   if (event.button !== 0) return;
 
-  if (scale.value > 1) {
+  if (canPan.value) {
     event.preventDefault();
     dragging.value = true;
     dragPointerId = event.pointerId;
@@ -407,6 +503,7 @@ function onStagePointerMove(event) {
   if (!dragging.value || event.pointerId !== dragPointerId) return;
   panX.value = dragBasePanX + (event.clientX - dragStartX);
   panY.value = dragBasePanY + (event.clientY - dragStartY);
+  clampPan();
 }
 
 function onStagePointerUp(event) {
@@ -446,7 +543,7 @@ function onStageTouchStart(event) {
     if (now - lastTapTime < 280) {
       lastTapTime = 0;
       clearLongPress();
-      toggleActualSize();
+      toggleFitActual();
       return;
     }
     lastTapTime = now;
@@ -454,7 +551,7 @@ function onStageTouchStart(event) {
     touchStartY = touches[0].clientY;
     touchStartPanX = panX.value;
     touchStartPanY = panY.value;
-    touchMode = scale.value > 1 ? "pan" : "swipe";
+    touchMode = canPan.value ? "pan" : "swipe";
   }
 }
 
@@ -464,16 +561,13 @@ function onStageTouchMove(event) {
     event.preventDefault();
     const dist = getTouchDistance(touches[0], touches[1]);
     const next = clampScale(pinchStartScale * (dist / pinchStartDist));
+    fitMode.value = false;
     scale.value = next;
-    if (next <= 1) {
-      panX.value = 0;
-      panY.value = 0;
-    } else {
-      const midX = (touches[0].clientX + touches[1].clientX) / 2;
-      const midY = (touches[0].clientY + touches[1].clientY) / 2;
-      panX.value = touchStartPanX + (midX - pinchStartMidX);
-      panY.value = touchStartPanY + (midY - pinchStartMidY);
-    }
+    const midX = (touches[0].clientX + touches[1].clientX) / 2;
+    const midY = (touches[0].clientY + touches[1].clientY) / 2;
+    panX.value = touchStartPanX + (midX - pinchStartMidX);
+    panY.value = touchStartPanY + (midY - pinchStartMidY);
+    clampPan();
     return;
   }
   if (touchMode === "pan" && touches.length === 1) {
@@ -481,6 +575,7 @@ function onStageTouchMove(event) {
     clearLongPress();
     panX.value = touchStartPanX + (touches[0].clientX - touchStartX);
     panY.value = touchStartPanY + (touches[0].clientY - touchStartY);
+    clampPan();
     return;
   }
   if (touchMode === "swipe" && touches.length === 1) {
@@ -543,7 +638,7 @@ function onKeydown(event) {
       break;
     case "1":
       event.preventDefault();
-      toggleActualSize();
+      toggleFitActual();
       break;
     case "r":
       event.preventDefault();
@@ -569,11 +664,21 @@ function onKeydown(event) {
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
   document.addEventListener("fullscreenchange", onFullscreenChange);
+  nextTick(() => {
+    measureStage();
+    if (fitMode.value) applyFit();
+    if (typeof ResizeObserver !== "undefined" && stageRef.value) {
+      resizeObserver = new ResizeObserver(() => onStageResize());
+      resizeObserver.observe(stageRef.value);
+    }
+  });
 });
 
 onUnmounted(() => {
   clearLongPress();
   clearWheelTimer();
+  resizeObserver?.disconnect();
+  resizeObserver = null;
   window.removeEventListener("keydown", onKeydown);
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   if (typeof document !== "undefined" && document.fullscreenElement === modalRef.value) {
@@ -700,7 +805,7 @@ async function saveMetadata() {
   <div v-if="image" class="modal-backdrop" @click.self="$emit('close')">
     <section
       ref="modalRef"
-      class="modal modal-xl"
+      class="modal modal-xl image-preview-modal"
       :class="{ 'is-fullscreen': isFullscreen, 'panel-hidden': panelHidden }"
       role="dialog"
       aria-modal="true"
@@ -746,12 +851,13 @@ async function saveMetadata() {
       </div>
 
       <div class="detail-layout" :class="{ 'panel-hidden': panelHidden }">
+        <div class="detail-viewer">
         <div
           ref="stageRef"
           class="detail-stage"
           :class="[
-            stageBg === 'checker' ? 'checkerboard' : `stage-bg-${stageBg}`,
-            { 'is-zoomed': scale > 1, 'is-dragging': dragging },
+            `stage-bg-${stageBg === 'checker' ? 'dark' : stageBg}`,
+            { 'is-zoomed': canPan, 'is-dragging': dragging },
           ]"
           @wheel.prevent="onStageWheel"
           @dblclick="onStageDblClick"
@@ -805,7 +911,7 @@ async function saveMetadata() {
           <div
             v-else
             class="stage-media-wrap"
-            :class="{ 'is-dragging': dragging || wheeling }"
+            :class="{ 'is-dragging': dragging || wheeling, checkerboard: stageBg === 'checker' }"
             :style="mediaTransformStyle"
           >
             <img
@@ -846,8 +952,8 @@ async function saveMetadata() {
           >
             <ChevronRight :size="20" />
           </button>
+        </div>
 
-          <!-- Floating lightbox toolbar -->
           <div class="lightbox-toolbar" role="toolbar" aria-label="预览工具栏" @click.stop>
             <button
               type="button"
@@ -862,11 +968,11 @@ async function saveMetadata() {
             <button
               type="button"
               class="lb-btn lb-zoom-readout"
-              aria-label="重置视图"
-              title="重置缩放与旋转 (0)"
-              @click="resetView"
+              aria-label="切换适应窗口或原始像素"
+              title="切换适应窗口 / 100% 原始像素 (1 或双击)"
+              @click="toggleFitActual"
             >
-              {{ zoomPercent }}%
+              {{ zoomReadout }}
             </button>
             <button
               type="button"
@@ -881,9 +987,9 @@ async function saveMetadata() {
             <button
               type="button"
               class="lb-btn"
-              aria-label="切换 1:1 原始像素"
-              title="切换 1:1 原始像素 / 适应窗口 (1 或双击)"
-              @click="toggleActualSize"
+              aria-label="适应窗口或 1:1"
+              title="切换适应窗口 / 100% 原始像素 (1 或双击)"
+              @click="toggleFitActual"
             >
               <Scan :size="15" />
             </button>
@@ -917,26 +1023,6 @@ async function saveMetadata() {
               <Sun v-if="stageBg === 'light'" :size="15" />
               <Moon v-else-if="stageBg === 'dark'" :size="15" />
               <Grid2x2 v-else :size="15" />
-            </button>
-            <button
-              type="button"
-              class="lb-btn"
-              :aria-label="panelHidden ? '展开信息栏' : '收起信息栏'"
-              :title="panelHidden ? '展开信息栏 (I)' : '收起信息栏 (I)'"
-              @click="togglePanel"
-            >
-              <PanelRightOpen v-if="panelHidden" :size="15" />
-              <PanelRightClose v-else :size="15" />
-            </button>
-            <button
-              type="button"
-              class="lb-btn"
-              :aria-label="isFullscreen ? '退出全屏' : '全屏预览'"
-              :title="isFullscreen ? '退出全屏 (F)' : '全屏预览 (F)'"
-              @click="toggleFullscreen"
-            >
-              <Minimize2 v-if="isFullscreen" :size="15" />
-              <Maximize2 v-else :size="15" />
             </button>
           </div>
         </div>

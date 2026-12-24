@@ -331,6 +331,10 @@ function onKeydown(event) {
       return;
     }
     if (previewImage.value) {
+      if (typeof document !== "undefined" && document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+        return;
+      }
       previewImage.value = null;
       return;
     }

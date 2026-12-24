@@ -220,39 +220,48 @@ describe("PicDock admin UI", () => {
     expect(modal.text()).toContain("下载原图");
     expect(modal.text()).toContain("移入回收站");
 
-    // Lightbox zoom, rotate, background switcher, and panel collapse controls
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
+    // Lightbox zoom, fit vs 1:1 readout, rotate, background switcher, and panel collapse
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("适应");
     await modal.get("button[aria-label='放大']").trigger("click");
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("125%");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("125%");
+    await modal.get("button[aria-label='切换适应窗口或原始像素']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("适应");
+    await modal.get("button[aria-label='适应窗口或 1:1']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("100%");
+    await modal.get("button[aria-label='切换适应窗口或原始像素']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("适应");
     await modal.get("button[aria-label='顺时针旋转 90 度']").trigger("click");
     expect(modal.get(".stage-media-wrap").attributes("style")).toContain("rotate(90deg)");
-    await modal.get("button[aria-label='重置视图']").trigger("click");
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
-    expect(modal.get(".stage-media-wrap").attributes("style")).toContain("transform: none");
+    await modal.get("button[aria-label='放大']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("125%");
 
-    // Delta-proportional wheel zoom sensitivity
+    // Delta-proportional wheel zoom sensitivity, measured against 1:1 pixels
     const stageEl = modal.get(".detail-stage");
+    await modal.get("button[aria-label='切换适应窗口或原始像素']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("适应");
+    await modal.get("button[aria-label='适应窗口或 1:1']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("100%");
     await stageEl.trigger("wheel", { deltaY: -10, deltaMode: 0 });
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("101%");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("101%");
     await stageEl.trigger("wheel", { deltaY: 10, deltaMode: 0 });
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("100%");
     await stageEl.trigger("wheel", { deltaY: -100, deltaMode: 0 });
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("111%");
-    await modal.get("button[aria-label='重置视图']").trigger("click");
-    expect(modal.get("button[aria-label='重置视图']").text()).toBe("100%");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("111%");
+    await modal.get("button[aria-label='切换适应窗口或原始像素']").trigger("click");
+    expect(modal.get("button[aria-label='切换适应窗口或原始像素']").text()).toBe("适应");
 
-    // Background switcher cycles checker -> light -> dark
+    // Background switcher cycles dark -> light -> checker; checker sits on the image wrap
     const stage = modal.get(".detail-stage");
-    expect(stage.classes()).toContain("checkerboard");
-    await modal.get("button[aria-label='切换背景：当前棋盘格背景']").trigger("click");
+    expect(stage.classes()).toContain("stage-bg-dark");
+    await modal.get("button[aria-label='切换背景：当前深色背景']").trigger("click");
     expect(stage.classes()).toContain("stage-bg-light");
     await modal.get("button[aria-label='切换背景：当前浅色背景']").trigger("click");
-    expect(stage.classes()).toContain("stage-bg-dark");
+    expect(modal.get(".stage-media-wrap").classes()).toContain("checkerboard");
 
-    // Collapsible info panel
-    await modal.get(".lightbox-toolbar button[aria-label='收起信息栏']").trigger("click");
+    // Collapsible info panel lives in the header, not the stage toolbar
+    await modal.get(".modal-head button[aria-label='收起信息栏']").trigger("click");
     expect(modal.get(".detail-layout").classes()).toContain("panel-hidden");
-    await modal.get(".lightbox-toolbar button[aria-label='展开信息栏']").trigger("click");
+    await modal.get(".modal-head button[aria-label='展开信息栏']").trigger("click");
     expect(modal.get(".detail-layout").classes()).not.toContain("panel-hidden");
 
     await wrapper.get("button[aria-label='关闭图片详情']").trigger("click");
